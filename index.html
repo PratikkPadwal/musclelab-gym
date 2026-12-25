@@ -501,15 +501,18 @@
     <p class="login-subtitle">Sign in to manage your gym</p>
     <form onsubmit="handleLogin(event)">
       <div class="form-group">
-        <label>Email</label>
-        <input type="email" id="loginUser" placeholder="Enter email address" autocomplete="email">
+        <label for="loginUser">Email</label>
+        <input type="email" id="loginUser" placeholder="Enter email address" autocomplete="username" required>
       </div>
       <div class="form-group">
-        <label>Password</label>
-        <input type="password" id="loginPass" placeholder="Enter password" autocomplete="current-password">
+        <label for="loginPass">Password</label>
+        <div style="display:flex;gap:8px;align-items:center">
+          <input type="password" id="loginPass" placeholder="Enter password" autocomplete="current-password" required>
+          <button type="button" id="toggleLoginPass" class="btn btn-secondary btn-sm" aria-pressed="false" onclick="toggleLoginPassword()">Show</button>
+        </div>
       </div>
-      <div id="loginError" class="login-error" style="display:none">❌ Invalid email or password</div>
-      <button type="submit" class="btn btn-primary btn-full btn-lg" style="margin-top:4px">Login &rarr;</button>
+      <div id="loginError" role="alert" class="login-error" style="display:none"></div>
+      <button id="loginSubmit" type="submit" class="btn btn-primary btn-full btn-lg" style="margin-top:4px">Login &rarr;</button>
     </form>
     <p style="text-align:center;margin-top:18px">
       <a onclick="showForgotPassword()" style="color:var(--primary);font-size:13px;cursor:pointer;text-decoration:underline">Forgot Password?</a>
@@ -517,14 +520,17 @@
     <!-- Forgot Password inline panel -->
     <div id="forgotPanel" style="display:none;margin-top:18px;padding:18px;background:var(--bg3);border:1px solid var(--border);border-radius:var(--radius)">
       <div style="font-size:13px;font-weight:600;margin-bottom:10px">🔑 Reset Password</div>
-      <div class="form-group" style="margin-bottom:10px">
-        <input type="email" id="forgotEmail" placeholder="Enter your email address" style="width:100%;padding:10px 12px;background:var(--bg4);border:1px solid var(--border);border-radius:var(--radius);color:var(--text);font-size:13px;outline:none">
-      </div>
-      <div id="forgotMsg" style="display:none;font-size:12px;margin-bottom:10px"></div>
-      <div style="display:flex;gap:8px">
-        <button class="btn btn-primary btn-sm" onclick="sendResetEmail()">Send Reset Link</button>
-        <button class="btn btn-secondary btn-sm" onclick="hideForgotPassword()">Cancel</button>
-      </div>
+      <form onsubmit="sendResetEmail(event)">
+        <div class="form-group" style="margin-bottom:10px">
+          <label for="forgotEmail">Account email</label>
+          <input type="email" id="forgotEmail" placeholder="Enter your email address" autocomplete="email" required style="width:100%;padding:10px 12px;background:var(--bg4);border:1px solid var(--border);border-radius:var(--radius);color:var(--text);font-size:13px;outline:none">
+        </div>
+        <div id="forgotMsg" role="status" aria-live="polite" style="display:none;font-size:12px;margin-bottom:10px"></div>
+        <div style="display:flex;gap:8px">
+          <button id="resetSubmit" type="submit" class="btn btn-primary btn-sm">Send Reset Link</button>
+          <button id="resetCancel" type="button" class="btn btn-secondary btn-sm" onclick="hideForgotPassword()">Cancel</button>
+        </div>
+      </form>
     </div>
   </div>
 </div>
@@ -1452,7 +1458,6 @@ const S = {
 //  STORAGE — Firestore
 // ─────────────────────────────────────────────────────────────────
 async function load() {
-  showLoader(true);
   try {
     const [mSnap, plSnap, pySnap, eSnap, stSnap, rxSnap, gsSnap, ptSnap, exSnap] = await Promise.all([
       getDocs(collection(db, 'members')),
@@ -1474,10 +1479,10 @@ async function load() {
     S.personalTraining = ptSnap.docs.map(d => ({ ...d.data(), id: d.id }));
     S.expenses         = exSnap.docs.map(d => ({ ...d.data(), id: d.id }));
     if (gsSnap.exists()) Object.assign(S.gymSettings, gsSnap.data());
+    return true;
   } catch(e) {
-    toast('Failed to load data: ' + e.message, 'error');
-  } finally {
-    showLoader(false);
+    console.warn('Gym data load failed:', e?.code || 'unknown');
+    return false;
   }
 }
 
@@ -1723,10 +1728,51 @@ async function setupAdmin(e) {
   }
 }
 
+// Authentication feedback never discloses whether an email is registered.
+function authErrorMessage(error, operation) {
+  switch (error?.code) {
+    case 'auth/invalid-email':
+      return 'Enter a valid email address. [auth/invalid-email]';
+    case 'auth/network-request-failed':
+      return 'Could not reach Firebase. Check your connection and try again. [auth/network-request-failed]';
+    case 'auth/too-many-requests':
+      return 'Too many attempts. Wait before trying again. [auth/too-many-requests]';
+    case 'auth/operation-not-allowed':
+      return 'Email/password authentication is not enabled. Contact the administrator. [auth/operation-not-allowed]';
+    case 'auth/unauthorized-domain':
+      return 'This site is not authorized for authentication. Contact the administrator. [auth/unauthorized-domain]';
+    case 'auth/invalid-api-key':
+    case 'auth/app-not-authorized':
+      return 'Firebase authentication configuration is invalid. Contact the administrator. [' + error.code + ']';
+    case 'auth/internal-error':
+      return 'Firebase could not complete the request. Please try again later. [auth/internal-error]';
+    case 'auth/invalid-credential':
+    case 'auth/invalid-login-credentials':
+    case 'auth/wrong-password':
+    case 'auth/user-not-found':
+    case 'auth/user-disabled':
+      return operation === 'login'
+        ? 'Firebase rejected the sign-in credentials. Use the same email that received the reset link and manually enter the new password (not a saved password). If it still fails, contact the administrator. [auth/invalid-credential]'
+        : 'Unable to complete this request. Check your email address and try again.';
+    default:
+      return 'Could not complete ' + (operation === 'login' ? 'sign-in' : 'the reset request') + '. Please try again or contact the administrator.';
+  }
+}
+
+function toggleLoginPassword() {
+  const input = document.getElementById('loginPass');
+  const button = document.getElementById('toggleLoginPass');
+  const show = input.type === 'password';
+  input.type = show ? 'text' : 'password';
+  button.textContent = show ? 'Hide' : 'Show';
+  button.setAttribute('aria-pressed', String(show));
+  input.focus();
+}
+
 function showForgotPassword() {
   document.getElementById('forgotPanel').style.display = 'block';
   document.getElementById('forgotMsg').style.display = 'none';
-  document.getElementById('forgotEmail').value = document.getElementById('loginUser').value || '';
+  document.getElementById('forgotEmail').value = document.getElementById('loginUser').value.trim();
   document.getElementById('forgotEmail').focus();
 }
 
@@ -1734,50 +1780,83 @@ function hideForgotPassword() {
   document.getElementById('forgotPanel').style.display = 'none';
 }
 
-async function sendResetEmail() {
-  const email = document.getElementById('forgotEmail').value.trim();
+async function sendResetEmail(e) {
+  e?.preventDefault();
+  const input = document.getElementById('forgotEmail');
+  const submit = document.getElementById('resetSubmit');
+  const cancel = document.getElementById('resetCancel');
   const msgEl = document.getElementById('forgotMsg');
-  if (!email) {
-    msgEl.textContent = '❌ Please enter your email address.';
+  const email = input.value.trim();
+
+  if (submit.disabled) return;
+  if (!email || !input.checkValidity()) {
+    msgEl.textContent = 'Enter a valid account email address.';
     msgEl.style.color = 'var(--danger)';
     msgEl.style.display = 'block';
     return;
   }
-  showLoader(true);
-  try {
-    await sendPasswordResetEmail(auth, email);
-    msgEl.textContent = '✅ Reset link sent! Check your email inbox (and spam folder).';
+
+  const accepted = () => {
+    document.getElementById('loginUser').value = email;
+    document.getElementById('loginPass').value = '';
+    document.getElementById('loginError').style.display = 'none';
+    msgEl.textContent = 'If an eligible account exists, check your inbox and spam folder for the reset link. After changing your password, return here and enter your new password manually.';
     msgEl.style.color = 'var(--success)';
     msgEl.style.display = 'block';
-  } catch(err) {
-    msgEl.textContent = '❌ ' + (err.code === 'auth/user-not-found' ? 'No account found with this email.' : err.message);
-    msgEl.style.color = 'var(--danger)';
-    msgEl.style.display = 'block';
+  };
+
+  submit.disabled = true;
+  cancel.disabled = true;
+  submit.textContent = 'Sending…';
+  msgEl.style.display = 'none';
+  try {
+    await sendPasswordResetEmail(auth, email);
+    accepted();
+  } catch (err) {
+    // A legacy project can return user-not-found; use the same response as a successful request.
+    if (err?.code === 'auth/user-not-found' || err?.code === 'auth/user-disabled') {
+      accepted();
+    } else {
+      console.warn('Password reset failed:', err?.code || 'unknown');
+      msgEl.textContent = authErrorMessage(err, 'reset');
+      msgEl.style.color = 'var(--danger)';
+      msgEl.style.display = 'block';
+    }
   } finally {
-    showLoader(false);
+    submit.disabled = false;
+    cancel.disabled = false;
+    submit.textContent = 'Send Reset Link';
   }
 }
 
 async function handleLogin(e) {
   e.preventDefault();
-  const email = document.getElementById('loginUser').value.trim();
-  const pass  = document.getElementById('loginPass').value;
+  const emailInput = document.getElementById('loginUser');
+  const email = emailInput.value.trim();
+  const pass = document.getElementById('loginPass').value;
   const errEl = document.getElementById('loginError');
+  const button = document.getElementById('loginSubmit');
+  if (button.disabled) return;
   errEl.style.display = 'none';
-  if (!email || !pass) {
-    errEl.textContent = '❌ Please enter email and password';
+  if (!email || !emailInput.checkValidity() || !pass) {
+    errEl.textContent = 'Enter a valid email address and password.';
     errEl.style.display = 'block';
     return;
   }
-  showLoader(true);
+  button.disabled = true;
+  button.textContent = 'Signing in…';
   try {
+    // Firebase owns credential verification; preserve the password exactly as entered.
     await signInWithEmailAndPassword(auth, email, pass);
-    startIdleTimer();
-    // onAuthStateChanged handles the rest
-  } catch(err) {
-    errEl.textContent = '❌ Invalid email or password';
+    hideForgotPassword();
+    // Auth observer handles session initialization, data loading and navigation.
+  } catch (err) {
+    console.warn('Sign-in failed:', err?.code || 'unknown');
+    errEl.textContent = authErrorMessage(err, 'login');
     errEl.style.display = 'block';
-    showLoader(false);
+  } finally {
+    button.disabled = false;
+    button.textContent = 'Login →';
   }
 }
 
@@ -4115,7 +4194,7 @@ Object.assign(window, {
   sendWA_expiry, sendWA_receipt, sendWA_enquiry, sendWA_due,
   openSettingsModal, saveSettings, saveGymSettings, createAppUser, deleteAppUser, renderUsersAdmin,
   editUserRole, restoreUserAccess,
-  showForgotPassword, hideForgotPassword, sendResetEmail,
+  showForgotPassword, hideForgotPassword, sendResetEmail, toggleLoginPassword,
   renderPersonalTraining, openPTModal, savePT, deletePT,
   renderExpenses, openExpenseModal, saveExpense, deleteExpense,
 });
@@ -4125,34 +4204,74 @@ Object.assign(window, {
 // ─────────────────────────────────────────────────────────────────
 showLoader(true);
 
+let authGeneration = 0;
+let startupError = '';
 onAuthStateChanged(auth, async (user) => {
+  const generation = ++authGeneration;
+  const stillCurrent = () => generation === authGeneration && auth.currentUser?.uid === user?.uid;
   if (user) {
+    showLoader(true);
     currentUser = user;
-    await fetchUserRole(user.uid);
-    showLoader(false);
-    showApp();
+    try {
+      await fetchUserRole(user.uid);
+      if (!stillCurrent()) return;
+      const loaded = await load();
+      if (!stillCurrent()) return;
+      if (!loaded) {
+        // Credentials were accepted, but the database is unavailable.
+        // Never seed default plans or synchronize dues after a failed read.
+        startupError = 'Sign-in succeeded, but gym data could not be loaded. Please try again or contact the administrator.';
+        await signOut(auth);
+        return;
+      }
+      try {
+        await initDefaults();
+        if (!stillCurrent()) return;
+        await syncMissingDues();
+        if (!stillCurrent()) return;
+        setupDashboardListeners();
+      } catch (err) {
+        console.warn('Gym data initialization failed:', err?.code || 'unknown');
+        toast('Some gym data could not be synchronized. Please contact the administrator.', 'error');
+      }
+      if (!stillCurrent()) return;
+      startIdleTimer();
+      showApp();
+    } catch (err) {
+      console.warn('Session initialization failed:', err?.code || 'unknown');
+      if (stillCurrent()) {
+        startupError = startupError || 'Sign-in could not be completed. Please try again.';
+        try { await signOut(auth); } catch (_) {
+          toast(startupError, 'error');
+        }
+      }
+    } finally {
+      if (generation === authGeneration) showLoader(false);
+    }
   } else {
-    currentUser     = null;
+    stopIdleTimer();
+    _dashUnsubs.forEach(unsubscribe => unsubscribe());
+    _dashUnsubs = [];
+    currentUser = null;
     currentUserRole = null;
     currentUserName = 'User';
     showLoader(false);
     try {
-      const isFirstRun = await checkFirstRun();
+      const isFirstRun = startupError ? false : await checkFirstRun();
+      if (generation !== authGeneration) return;
       if (isFirstRun) showSetupPage();
       else showLoginPage();
     } catch(e) {
+      if (generation !== authGeneration) return;
       showLoginPage();
     }
+    if (generation === authGeneration && startupError) {
+      const err = document.getElementById('loginError');
+      err.textContent = startupError;
+      err.style.display = 'block';
+      startupError = '';
+    }
   }
-});
-
-load().then(async () => {
-  await initDefaults();
-  await syncMissingDues();
-  setupDashboardListeners();
-}).catch(e => {
-  toast('Connection failed: ' + e.message, 'error');
-  console.error('Firebase init error:', e);
 });
 </script>
 </body>
