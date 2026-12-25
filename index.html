@@ -1362,7 +1362,7 @@
 <!-- ══════════════════ SCRIPT ══════════════════ -->
 <script type="module">
 import { initializeApp } from "https://www.gstatic.com/firebasejs/12.14.0/firebase-app.js";
-import { getFirestore, collection, getDocs, getDoc, setDoc, updateDoc, deleteDoc, doc, onSnapshot } from "https://www.gstatic.com/firebasejs/12.14.0/firebase-firestore.js";
+import { getFirestore, collection, getDocs, getDoc, setDoc, updateDoc, deleteDoc, doc, onSnapshot, runTransaction } from "https://www.gstatic.com/firebasejs/12.14.0/firebase-firestore.js";
 import { getAuth, signInWithEmailAndPassword, signOut, onAuthStateChanged, createUserWithEmailAndPassword, sendPasswordResetEmail } from "https://www.gstatic.com/firebasejs/12.14.0/firebase-auth.js";
 
 // ─────────────────────────────────────────────────────────────────
@@ -1445,6 +1445,7 @@ let currentUserRole = null;
 let currentUserName = 'User';
 let _invoicePayId   = null;
 let _collectRxId    = null;
+let _financialWriteInProgress = false;
 
 const S = {
   members: [], plans: [], payments: [], enquiries: [], staff: [], receivables: [],
@@ -1492,6 +1493,9 @@ async function load() {
 async function syncMissingDues() {
   const created = [];
   for (const p of S.payments) {
+    // New transactions create their dues atomically and record the original balance.
+    // Never reconstruct them from today's plan price (or revive an intentionally settled due).
+    if (Object.prototype.hasOwnProperty.call(p, 'dueAtSale')) continue;
     // Skip if a receivable already exists for this payment
     if (S.receivables.some(r => r.relatedPayId === p.id)) continue;
     const plan = S.plans.find(pl => pl.id === p.planId);
@@ -1589,6 +1593,82 @@ function nextMemberId() {
 function nextReceiptNo() {
   const nums = S.payments.map(p => parseInt((p.receiptNo||'').replace('RCP','')) || 0);
   return 'RCP' + String((nums.length ? Math.max(...nums) : 0) + 1).padStart(4,'0');
+}
+
+// ── Payment integrity helpers ────────────────────────────────────
+ // Store rupees as before, but perform comparisons in integer paise.
+function moneyPaise(value, label) {
+  if (value === null || value === undefined || String(value).trim() === '') {
+    throw new Error(label + ' is required');
+  }
+  const amount = Number(value);
+  const paise = Math.round(amount * 100);
+  if (!Number.isFinite(amount) || amount < 0 || !Number.isSafeInteger(paise) ||
+      Math.abs(amount * 100 - paise) > 0.000001) {
+    throw new Error(label + ' must be a non-negative amount with at most two decimal places');
+  }
+  return paise;
+}
+
+function saleAmounts(plan, paid, dueInput) {
+  const price = moneyPaise(plan.price, 'Plan price');
+  if (paid > price) throw new Error('Payment cannot exceed the plan price');
+  const balance = price - paid;
+  // Preserve the existing editable due field: a smaller balance is an explicit
+  // discount. Persist it so a later price change cannot recreate the discount as a due.
+  const due = String(dueInput).trim() === '' ? balance : moneyPaise(dueInput, 'Due');
+  if (due > balance) throw new Error('Due cannot exceed the unpaid plan balance');
+  return { amount: paid / 100, planPrice: price / 100,
+    dueAtSale: due / 100, discountAmount: (balance - due) / 100 };
+}
+
+function recordData(record) {
+  const { id, ...data } = record;
+  return data;
+}
+
+function upsertLocal(list, record) {
+  const idx = list.findIndex(item => item.id === record.id);
+  if (idx === -1) list.push(record);
+  else list[idx] = { ...list[idx], ...record };
+}
+
+async function readSalePlan(tx, planId, displayedPlan) {
+  const snapshot = await tx.get(doc(db, 'plans', planId));
+  if (!snapshot.exists() || !displayedPlan) throw new Error('Select a valid plan');
+  const plan = snapshot.data();
+  if (moneyPaise(plan.price, 'Plan price') !== moneyPaise(displayedPlan.price, 'Plan price') ||
+      Number(plan.days) !== Number(displayedPlan.days)) {
+    throw new Error('The plan changed. Reload the page and select it again before recording payment');
+  }
+  if (!Number.isSafeInteger(Number(plan.days)) || Number(plan.days) <= 0) {
+    throw new Error('The selected plan has an invalid duration');
+  }
+  return plan;
+}
+
+// New payments reserve their receipt-number-based document inside the same
+// transaction. Two concurrent clients cannot overwrite the same receipt.
+async function readAvailableReceipt(tx, firstNo) {
+  const start = Number(firstNo.slice(3));
+  if (!Number.isSafeInteger(start) || start < 1) throw new Error('Invalid receipt sequence');
+  for (let offset = 0; offset < 100; offset++) {
+    const receiptNo = 'RCP' + String(start + offset).padStart(4, '0');
+    const id = 'pay_' + receiptNo;
+    const snapshot = await tx.get(doc(db, 'payments', id));
+    if (!snapshot.exists()) return { id, receiptNo };
+  }
+  throw new Error('Receipt sequence is busy. Reload the page and try again');
+}
+
+function saleReceivable(id, member, plan, payment, amount, date) {
+  return {
+    id, memberId: member.id, memberName: member.name, phone: member.phone || '',
+    amount, description: 'Balance for ' + plan.name + (payment ? ' (' + payment.receiptNo + ')' : ''),
+    relatedReceiptNo: payment ? payment.receiptNo : '',
+    relatedPayId: payment ? payment.id : '',
+    createdAt: date, status: 'pending',
+  };
 }
 
 function getPlan(id) { return S.plans.find(p => p.id === id); }
@@ -1949,6 +2029,7 @@ function setupDashboardListeners() {
   _dashUnsubs.push(
     onSnapshot(collection(db,'members'),         snap => { S.members          = snap.docs.map(d => ({...d.data(),id:d.id})); refresh(); }),
     onSnapshot(collection(db,'payments'),        snap => { S.payments         = snap.docs.map(d => ({...d.data(),id:d.id})); refresh(); }),
+    onSnapshot(collection(db,'receivables'),     snap => { S.receivables      = snap.docs.map(d => ({...d.data(),id:d.id})); refresh(); }),
     onSnapshot(collection(db,'enquiries'),       snap => { S.enquiries        = snap.docs.map(d => ({...d.data(),id:d.id})); refresh(); }),
     onSnapshot(collection(db,'personalTraining'),snap => { S.personalTraining = snap.docs.map(d => ({...d.data(),id:d.id})); refresh(); }),
     onSnapshot(collection(db,'expenses'),        snap => { S.expenses         = snap.docs.map(d => ({...d.data(),id:d.id})); refresh(); })
@@ -2158,90 +2239,76 @@ function updateMemberDue() {
 }
 
 async function saveMember() {
-  const name     = document.getElementById('mName').value.trim();
-  const phone    = document.getElementById('mPhone').value.trim();
+  if (_financialWriteInProgress) return;
+  const name = document.getElementById('mName').value.trim();
+  const phone = document.getElementById('mPhone').value.trim();
   const joinDate = document.getElementById('mJoinDate').value;
-  const planId   = document.getElementById('mPlan').value;
-  const isEdit   = !!S.editMemberId;
-
-  if (!name)    { toast('Please enter member name','error'); return; }
-  if (!phone)   { toast('Please enter phone number','error'); return; }
-  if (!planId)  { toast('Please select a plan','error'); return; }
-  if (!joinDate){ toast('Please select join date','error'); return; }
-  if (!isEdit && !document.getElementById('mPayAmt').value) { toast('Please enter payment amount','error'); return; }
-
+  const planId = document.getElementById('mPlan').value;
+  const editId = S.editMemberId;
   const plan = getPlan(planId);
-  const expiryDate = plan ? addDays(joinDate, plan.days) : joinDate;
-  const photoInput = document.getElementById('mPhoto');
-  const newPhoto = photoInput.dataset.img || null;
-
+  if (!name || !phone || !joinDate || !plan) {
+    toast('Enter the member name, phone, join date and valid plan','error');
+    return;
+  }
+  const fields = {
+    name, phone, email: document.getElementById('mEmail').value.trim(),
+    dob: document.getElementById('mDob').value,
+    gender: document.getElementById('mGender').value,
+    address: document.getElementById('mAddress').value.trim(),
+    emergency: document.getElementById('mEmergency').value.trim(),
+    joinDate, planId, planName: plan.name,
+  };
+  const newPhoto = document.getElementById('mPhoto').dataset.img || null;
+  _financialWriteInProgress = true;
   showLoader(true);
   try {
-    if (isEdit) {
-      const updates = {
-        name, phone,
-        email: document.getElementById('mEmail').value.trim(),
-        dob: document.getElementById('mDob').value,
-        gender: document.getElementById('mGender').value,
-        address: document.getElementById('mAddress').value.trim(),
-        emergency: document.getElementById('mEmergency').value.trim(),
-        joinDate, planId, planName: plan ? plan.name : '', expiryDate,
-      };
+    if (editId) {
+      const updates = { ...fields, expiryDate: addDays(joinDate, Number(plan.days)) };
       if (newPhoto) updates.photo = newPhoto;
-      const idx = S.members.findIndex(m => m.id === S.editMemberId);
-      if (idx !== -1) S.members[idx] = { ...S.members[idx], ...updates };
-      await fsUpdate('members', S.editMemberId, updates);
+      await fsUpdate('members', editId, updates);
+      upsertLocal(S.members, { id: editId, ...updates });
       toast('Member updated!', 'success');
     } else {
       const id = document.getElementById('mId').value || nextMemberId();
-      const member = {
-        id, name, phone,
-        email: document.getElementById('mEmail').value.trim(),
-        dob: document.getElementById('mDob').value,
-        gender: document.getElementById('mGender').value,
-        address: document.getElementById('mAddress').value.trim(),
-        emergency: document.getElementById('mEmergency').value.trim(),
-        joinDate, planId, planName: plan ? plan.name : '',
-        expiryDate, photo: newPhoto || '', createdAt: todayStr(),
-      };
-      S.members.push(member);
-      await fsSet('members', id, member);
-      // Auto-record initial payment
-      const amt  = parseFloat(document.getElementById('mPayAmt').value || 0);
-      const amtDue = parseFloat(document.getElementById('mPayDue').value || 0) || 0;
+      const paid = moneyPaise(document.getElementById('mPayAmt').value, 'Amount paid');
+      const dueInput = document.getElementById('mPayDue').value;
       const mode = document.getElementById('mPayMode').value;
-      if (amt > 0) {
-        const payment = {
-          id: uid('pay'), receiptNo: nextReceiptNo(),
-          memberId: id, memberName: name,
-          amount: amt, mode, planId, planName: plan ? plan.name : '',
-          date: joinDate, expiryDate, note: 'Initial registration',
-        };
-        S.payments.push(payment);
-        await fsSet('payments', payment.id, payment);
-        // Track partial payment due
-        if (amtDue > 0) {
-          const rx = {
-            id: uid('rx'), memberId: id, memberName: name,
-            phone, amount: amtDue,
-            description: `Balance for ${plan ? plan.name : 'membership'} (${payment.receiptNo})`,
-            relatedReceiptNo: payment.receiptNo, relatedPayId: payment.id,
-            createdAt: joinDate, status: 'pending',
-          };
-          S.receivables.push(rx);
-          await fsSet('receivables', rx.id, rx);
-        }
-      }
-      toast(`Member ${id} added!${amtDue > 0 ? ` Due: ₹${amtDue}` : ''}`, 'success');
+      const firstNo = nextReceiptNo();
+      const rxId = uid('rx');
+      const result = await runTransaction(db, async tx => {
+        const memberRef = doc(db, 'members', id);
+        const existing = await tx.get(memberRef);
+        if (existing.exists()) throw new Error('Member ID already exists. Reopen the registration form to get a new ID');
+        const livePlan = await readSalePlan(tx, planId, plan);
+        const sale = saleAmounts(livePlan, paid, dueInput);
+        const expiryDate = addDays(joinDate, Number(livePlan.days));
+        const member = { id, ...fields, planName: livePlan.name,
+          expiryDate, photo: newPhoto || '', createdAt: todayStr() };
+        const receipt = paid > 0 ? await readAvailableReceipt(tx, firstNo) : null;
+        const payment = receipt ? { ...receipt, memberId: id, memberName: name,
+          ...sale, mode, planId, planName: livePlan.name, date: joinDate,
+          expiryDate, note: 'Initial registration' } : null;
+        const rx = sale.dueAtSale > 0
+          ? saleReceivable(rxId, member, livePlan, payment, sale.dueAtSale, joinDate) : null;
+        tx.set(memberRef, recordData(member));
+        if (payment) tx.set(doc(db, 'payments', payment.id), recordData(payment));
+        if (rx) tx.set(doc(db, 'receivables', rx.id), recordData(rx));
+        return { member, payment, rx };
+      });
+      upsertLocal(S.members, result.member);
+      if (result.payment) upsertLocal(S.payments, result.payment);
+      if (result.rx) upsertLocal(S.receivables, result.rx);
+      toast('Member ' + id + ' added!' + (result.rx ? ' Due: ' + fmtMoney(result.rx.amount) : ''), 'success');
     }
+    S.editMemberId = null;
+    closeModal('memberModal');
+    renderMembers();
   } catch(e) {
     toast('Error saving member: ' + e.message, 'error');
   } finally {
+    _financialWriteInProgress = false;
     showLoader(false);
   }
-  S.editMemberId = null;
-  closeModal('memberModal');
-  renderMembers();
 }
 
 function deleteMember(id) {
@@ -2518,60 +2585,54 @@ function updatePayDue() {
 }
 
 async function savePayment() {
+  if (_financialWriteInProgress) return;
   const memberId = document.getElementById('payMember').value;
-  const planId   = document.getElementById('payPlan').value;
-  const amt      = parseFloat(document.getElementById('payAmt').value);
-  const date     = document.getElementById('payDate').value;
-
-  if (!memberId)      { toast('Select a member','error'); return; }
-  if (!amt || amt<=0) { toast('Enter valid amount','error'); return; }
-  if (!date)          { toast('Select payment date','error'); return; }
-
-  const member = getMember(memberId);
-  const plan   = planId ? getPlan(planId) : null;
-  const expiryDate = plan ? addDays(date, plan.days) : '';
-
-  const payment = {
-    id: uid('pay'), receiptNo: nextReceiptNo(),
-    memberId, memberName: member ? member.name : '',
-    amount: amt, mode: document.getElementById('payMode').value,
-    planId: planId||'', planName: plan ? plan.name : '',
-    date, expiryDate, note: document.getElementById('payNote').value.trim(),
-  };
-  const amtDue = parseFloat(document.getElementById('payDue').value || 0) || 0;
+  const planId = document.getElementById('payPlan').value;
+  const plan = getPlan(planId);
+  const date = document.getElementById('payDate').value;
+  if (!memberId || !plan || !date) {
+    toast('Select a member, valid plan and payment date','error'); return;
+  }
+  _financialWriteInProgress = true;
   showLoader(true);
   try {
-    S.payments.push(payment);
-    await fsSet('payments', payment.id, payment);
-    // Update member plan/expiry
-    if (member && plan) {
-      const idx = S.members.findIndex(m => m.id === memberId);
-      if (idx!==-1) {
-        S.members[idx].planId = planId;
-        S.members[idx].planName = plan.name;
-        S.members[idx].expiryDate = expiryDate;
-      }
-      await fsUpdate('members', memberId, { planId, planName: plan.name, expiryDate });
-    }
-    // Record pending due if partial payment
-    if (amtDue > 0) {
-      const rx = {
-        id: uid('rx'), memberId, memberName: member ? member.name : '',
-        phone: member ? member.phone : '',
-        amount: amtDue,
-        description: `Balance for ${plan ? plan.name : 'membership'} (${payment.receiptNo})`,
-        relatedReceiptNo: payment.receiptNo, relatedPayId: payment.id,
-        createdAt: todayStr(), status: 'pending',
-      };
-      S.receivables.push(rx);
-      await fsSet('receivables', rx.id, rx);
-    }
+    const paid = moneyPaise(document.getElementById('payAmt').value, 'Payment amount');
+    if (paid <= 0) throw new Error('Enter a positive payment amount');
+    const dueInput = document.getElementById('payDue').value;
+    const mode = document.getElementById('payMode').value;
+    const note = document.getElementById('payNote').value.trim();
+    const firstNo = nextReceiptNo();
+    const rxId = uid('rx');
+    const result = await runTransaction(db, async tx => {
+      const memberRef = doc(db, 'members', memberId);
+      const memberSnap = await tx.get(memberRef);
+      if (!memberSnap.exists()) throw new Error('Member no longer exists');
+      const member = { ...memberSnap.data(), id: memberId };
+      const livePlan = await readSalePlan(tx, planId, plan);
+      const sale = saleAmounts(livePlan, paid, dueInput);
+      const expiryDate = addDays(date, Number(livePlan.days));
+      const receipt = await readAvailableReceipt(tx, firstNo);
+      const payment = { ...receipt, memberId, memberName: member.name,
+        ...sale, mode, planId, planName: livePlan.name, date, expiryDate, note };
+      const updates = { planId, planName: livePlan.name, expiryDate };
+      const rx = sale.dueAtSale > 0
+        ? saleReceivable(rxId, member, livePlan, payment, sale.dueAtSale, date) : null;
+      tx.set(doc(db, 'payments', payment.id), recordData(payment));
+      tx.update(memberRef, updates);
+      if (rx) tx.set(doc(db, 'receivables', rx.id), recordData(rx));
+      return { member: { ...member, ...updates }, payment, rx };
+    });
+    upsertLocal(S.members, result.member);
+    upsertLocal(S.payments, result.payment);
+    if (result.rx) upsertLocal(S.receivables, result.rx);
     closeModal('paymentModal');
-    toast(`Payment ${payment.receiptNo} recorded!${amtDue>0?' Due: '+fmtMoney(amtDue):''}`, 'success');
+    toast('Payment ' + result.payment.receiptNo + ' recorded!' +
+      (result.rx ? ' Due: ' + fmtMoney(result.rx.amount) : ''), 'success');
     renderPage('payments');
   } catch(e) {
     toast('Error saving payment: ' + e.message, 'error');
   } finally {
+    _financialWriteInProgress = false;
     showLoader(false);
   }
 }
@@ -3046,41 +3107,50 @@ function openCollectModal(rxId) {
 }
 
 async function saveCollect() {
-  const rx = S.receivables.find(r => r.id === _collectRxId);
-  if (!rx) return;
-  const amt  = parseFloat(document.getElementById('collectAmt').value);
-  const mode = document.getElementById('collectMode').value;
+  if (_financialWriteInProgress) return;
+  const rxId = _collectRxId;
+  if (!rxId) return;
   const date = document.getElementById('collectDate').value;
-  if (!amt || amt <= 0) { toast('Enter valid amount','error'); return; }
   if (!date) { toast('Select date','error'); return; }
+  _financialWriteInProgress = true;
   showLoader(true);
   try {
-    const payment = {
-      id: uid('pay'), receiptNo: nextReceiptNo(),
-      memberId: rx.memberId, memberName: rx.memberName,
-      amount: amt, mode, planId: '', planName: '',
-      date, expiryDate: '',
-      note: `Due collection: ${rx.description}${document.getElementById('collectNote').value.trim() ? ' · ' + document.getElementById('collectNote').value.trim() : ''}`,
-    };
-    S.payments.push(payment);
-    await fsSet('payments', payment.id, payment);
-    const remaining = Math.max(0, rx.amount - amt);
-    if (remaining <= 0) {
-      await fsUpdate('receivables', rx.id, { status: 'collected', collectedAt: todayStr() });
-      const idx = S.receivables.findIndex(r => r.id === rx.id);
-      if (idx !== -1) S.receivables[idx].status = 'collected';
-      toast(`Due fully collected! Receipt ${payment.receiptNo}`, 'success');
-    } else {
-      await fsUpdate('receivables', rx.id, { amount: remaining });
-      const idx = S.receivables.findIndex(r => r.id === rx.id);
-      if (idx !== -1) S.receivables[idx].amount = remaining;
-      toast(`Collected ${fmtMoney(amt)}. Remaining due: ${fmtMoney(remaining)}`, 'info');
-    }
+    const paid = moneyPaise(document.getElementById('collectAmt').value, 'Collection amount');
+    if (paid <= 0) throw new Error('Enter a positive collection amount');
+    const mode = document.getElementById('collectMode').value;
+    const note = document.getElementById('collectNote').value.trim();
+    const firstNo = nextReceiptNo();
+    const result = await runTransaction(db, async tx => {
+      const rxRef = doc(db, 'receivables', rxId);
+      const snapshot = await tx.get(rxRef);
+      if (!snapshot.exists()) throw new Error('Due no longer exists');
+      const rx = { ...snapshot.data(), id: rxId };
+      if (rx.status !== 'pending') throw new Error('This due has already been settled');
+      const balance = moneyPaise(rx.amount, 'Outstanding balance');
+      if (paid > balance) throw new Error('Collection cannot exceed the current outstanding balance');
+      const receipt = await readAvailableReceipt(tx, firstNo);
+      const payment = { ...receipt, memberId: rx.memberId, memberName: rx.memberName,
+        amount: paid / 100, mode, planId: '', planName: '', date, expiryDate: '',
+        relatedReceivableId: rxId, relatedPayId: rx.relatedPayId || '',
+        note: 'Due collection: ' + rx.description + (note ? ' · ' + note : '') };
+      const remaining = (balance - paid) / 100;
+      const updates = remaining === 0
+        ? { amount: 0, status: 'collected', collectedAt: todayStr() }
+        : { amount: remaining };
+      tx.set(doc(db, 'payments', payment.id), recordData(payment));
+      tx.update(rxRef, updates);
+      return { payment, rx: { ...rx, ...updates } };
+    });
+    upsertLocal(S.payments, result.payment);
+    upsertLocal(S.receivables, result.rx);
+    if (result.rx.amount === 0) toast('Due fully collected! Receipt ' + result.payment.receiptNo, 'success');
+    else toast('Collected ' + fmtMoney(result.payment.amount) + '. Remaining due: ' + fmtMoney(result.rx.amount), 'info');
     closeModal('collectModal');
     renderPage('payments');
   } catch(e) {
     toast('Error: ' + e.message, 'error');
   } finally {
+    _financialWriteInProgress = false;
     showLoader(false);
   }
 }
