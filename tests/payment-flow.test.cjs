@@ -3,7 +3,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const vm = require('node:vm');
 const source = fs.readFileSync(process.argv[2] || require('node:path').join(__dirname, '../index.html'), 'utf8').replace(/\r\n/g, '\n');
-const names = ['moneyPaise','saleAmounts','recordData','upsertLocal','readSalePlan','readAvailableReceipt','saleReceivable','saveMember','savePayment','saveCollect','syncMissingDues','nextReceiptNo','nextMemberId','getPlan','getMember','pad2','addDays'];
+const names = ['moneyPaise','saleAmounts','recordData','upsertLocal','readSalePlan','readAvailableReceipt','saleReceivable','saveMember','savePayment','saveCollect','nextReceiptNo','nextMemberId','getPlan','getMember','pad2','addDays'];
 const code = names.map(name => {
   const one = source.match(new RegExp('function ' + name + '\\([^\\n]*\\) \\{[^\\n]*\\}(?=\\n)'));
   if (one) return one[0];
@@ -11,7 +11,7 @@ const code = names.map(name => {
   if (!match) throw new Error('Missing ' + name);
   return match[0];
 }).join('\n');
-function setup({existing=true, fields={}, extra={}, fail=false, repeat=false}={}) {
+function setup({role='admin',existing=true, fields={}, extra={}, fail=false, repeat=false}={}) {
   const plan = {id:'p1',name:'Monthly',price:1000,days:30};
   const member = {id:'ML001',name:'Existing',phone:'123',planId:'p1',expiryDate:'2027-01-31'};
   const S = {members: existing?[member]:[],plans:[plan],payments:[],receivables:[],editMemberId:null};
@@ -24,8 +24,10 @@ function setup({existing=true, fields={}, extra={}, fail=false, repeat=false}={}
   const elements = {};
   const toasts=[], closed=[];
   let attempts=0, commits=0, ids=0, active=false;
-  const context = vm.createContext({S,db:{},console:{log(){}},_financialWriteInProgress:false,_collectRxId:'rx1',
-    document:{getElementById(id){return elements[id] ||= {value:values[id]||'',dataset:{}};}},
+  const context = vm.createContext({S,db:{},authGeneration:1,
+    sessionIsCurrent:g=>g===1,hasAccess:scope=>role==='admin'||(scope==='desk'&&role==='receptionist'),
+    console:{log(){}},_financialWriteInProgress:false,_collectRxId:'rx1',
+    document:{getElementById(id){return elements[id] ||= {value:values[id]||'',dataset:{},classList:{contains:()=>false}};}},
     doc(_db, coll,id){return coll+'/'+id;},
     async runTransaction(_db, callback){
       attempts++;
@@ -72,4 +74,47 @@ test('full collection closes due and sets balance to zero',async()=>{const x=set
 test('collection cannot exceed fresh database balance or collect settled dues',async()=>{for(const r of [{...due,amount:200},{...due,status:'collected'}]){const x=setup({extra:{'receivables/rx1':r}});await x.call('saveCollect');assert.equal(by(x,'payments').length,0);assert.equal(lastError(x),'error');}});
 test('failed collection leaves payment and due unchanged',async()=>{const x=setup({fail:true,extra:{'receivables/rx1':due}});await x.call('saveCollect');assert.equal(by(x,'payments').length,0);assert.equal(x.data.get('receivables/rx1').amount,400);assert.equal(x.closed.length,0);});
 test('a changed plan price rejects stale payment form',async()=>{const x=setup({extra:{'plans/p1':{name:'Monthly',price:1100,days:30}}});await x.call('savePayment');assert.equal(x.commits(),0);assert.equal(lastError(x),'error');});
-test('new payment price change cannot cause auto-sync to recreate due',async()=>{const x=setup({fields:{payAmt:'1000',payDue:'0'}});await x.call('savePayment');x.S.plans[0].price=2000;await x.call('syncMissingDues');assert.equal(by(x,'receivables').length,0);});
+test('a changed plan price leaves the original sale and full payment intact',async()=>{
+  const x=setup({fields:{payAmt:'1000',payDue:'0'}});
+  await x.call('savePayment');
+  x.S.plans[0].price=2000;
+  assert.equal(x.S.payments[0].planPrice,1000);
+  assert.equal(x.S.payments[0].dueAtSale,0);
+  assert.equal(by(x,'receivables').length,0);
+});
+test('reception can register and collect, but cannot give discounts',async()=>{
+  const x=setup({role:'receptionist'});
+  await x.call('saveMember');
+  assert.equal(x.commits(),1);
+  const member=x.data.get('members/ML002');
+  assert.equal(x.data.get('payments/'+member.membershipPaymentId).amount,600);
+  assert.equal(x.data.get('receivables/'+member.membershipDueId).amount,400);
+  const y=setup({role:'receptionist',fields:{payDue:'0',mPayDue:'0'}});
+  await y.call('saveMember');
+  await y.call('savePayment');
+  assert.equal(y.commits(),0);
+  assert.match(y.toasts.at(-1).msg,/admin/);
+  const z=setup({role:'receptionist',extra:{'receivables/rx1':due}});
+  await z.call('saveCollect');
+  assert.equal(z.data.get('receivables/rx1').lastCollectionId,'pay_RCP0001');
+});
+test('trainer cannot start financial transactions',async()=>{
+  const x=setup({role:'trainer',extra:{'receivables/rx1':due}});
+  for(const fn of ['saveMember','savePayment','saveCollect']) await x.call(fn);
+  assert.equal(x.attempts(),0);
+});
+test('contact edits preserve paid membership dates and cannot reassign plans at reception',async()=>{
+  const x=setup({role:'receptionist'});
+  x.S.editMemberId='ML001';
+  Object.assign(x.S.members[0],{joinDate:'2027-01-01',expiryDate:'2027-06-01'});
+  x.data.get('members/ML001').expiryDate='2027-06-01';
+  await x.call('saveMember');
+  assert.equal(x.data.get('members/ML001').expiryDate,'2027-06-01');
+  assert.equal(x.data.get('members/ML001').phone,'12345');
+  const y=setup({role:'receptionist'});
+  y.S.editMemberId='ML001';
+  y.S.members[0].joinDate='2026-12-12';
+  await y.call('saveMember');
+  assert.equal(y.data.get('members/ML001').phone,'123');
+  assert.equal(lastError(y),'error');
+});

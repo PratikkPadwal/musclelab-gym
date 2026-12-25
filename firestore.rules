@@ -1,0 +1,175 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function userPath(uid) {
+      return /databases/$(database)/documents/users/$(uid);
+    }
+    function enabled(uid, roles) {
+      let p = get(userPath(uid)).data;
+      // Only the original admin setup omitted the active flag.
+      return p.get('uid', uid) == uid && p.role in roles && p.get('active', p.role == 'admin') == true;
+    }
+    function isRole(roles) {
+      return request.auth != null && exists(userPath(request.auth.uid)) && enabled(request.auth.uid, roles);
+    }
+    function admin() { return isRole(['admin']); }
+    function desk() { return isRole(['admin', 'receptionist']); }
+    function reception() { return isRole(['receptionist']); }
+    function changedOnly(keys) {
+      return request.resource.data.diff(resource.data).affectedKeys().hasOnly(keys);
+    }
+
+    match /users/{uid} {
+      // An inactive login may read its own status, allowing instant sign-out.
+      allow get: if request.auth != null && (request.auth.uid == uid || admin());
+      allow list: if admin();
+      allow create: if admin() && request.auth.uid != uid
+        && request.resource.data.keys().hasOnly(['uid','name','email','role','active'])
+        && request.resource.data.uid == uid && request.resource.data.active == true
+        && request.resource.data.name is string && request.resource.data.email is string
+        && request.resource.data.role in ['admin','receptionist','trainer'];
+      allow update: if admin() && request.auth.uid != uid && changedOnly(['role','active'])
+        && request.resource.data.get('uid', uid) == uid
+        && request.resource.data.role in ['admin','receptionist','trainer']
+        && request.resource.data.get('active', true) is bool;
+
+      // No phone, note or fee fields. Trainers can list only their own subcollection.
+      match /sessions/{id} {
+        function validSession() {
+          let session = request.resource.data;
+          let pt = getAfter(/databases/$(database)/documents/personalTraining/$(id)).data;
+          return enabled(uid, ['trainer']) && pt.trainerUid == uid
+            && session.keys().hasOnly(['memberName','date','sessions'])
+            && session.memberName is string && session.memberName == pt.memberName
+            && !session.memberName.matches('.*([0-9][ .()+-]*){7}.*|.*₹.*')
+            && session.date is string && session.date == pt.date
+            && session.date.matches('[0-9]{4}-[0-9]{2}-[0-9]{2}')
+            && session.sessions is int && session.sessions == pt.get('sessions', 0);
+        }
+        allow read: if admin() || (isRole(['trainer']) && request.auth.uid == uid);
+        allow create, update: if admin() && validSession();
+        allow delete: if admin();
+      }
+    }
+
+    match /personalTraining/{id} {
+      function oldAssignmentRemoved() {
+        let uid = resource.data.get('trainerUid', '');
+        return uid == '' || !existsAfter(/databases/$(database)/documents/users/$(uid)/sessions/$(id));
+      }
+      allow read: if desk();
+      allow create: if desk() && request.resource.data.keys().hasOnly(
+        ['memberName','trainerName','date','amount','sessions','note','addedBy','createdAt'])
+        && request.resource.data.memberName is string && request.resource.data.trainerName is string
+        && request.resource.data.date is string && request.resource.data.sessions is int
+        && request.resource.data.sessions >= 0 && request.resource.data.amount is number
+        && request.resource.data.amount > 0;
+      allow update: if admin() && changedOnly(['trainerUid'])
+        && request.resource.data.trainerUid is string
+        && (resource.data.get('trainerUid', '') == request.resource.data.trainerUid || oldAssignmentRemoved());
+      allow delete: if admin() && oldAssignmentRemoved();
+    }
+
+    match /settings/gym {
+      allow get: if desk();
+      allow write: if admin();
+    }
+    match /plans/{id} {
+      allow read: if desk();
+      allow write: if admin();
+    }
+    match /staff/{id} {
+      allow read, write: if admin();
+    }
+    match /expenses/{id} {
+      allow read, write: if admin();
+    }
+    match /enquiries/{id} {
+      allow read, create, update: if desk();
+      allow delete: if admin();
+    }
+
+    function paymentPath(id) { return /databases/$(database)/documents/payments/$(id); }
+    function duePath(id) { return /databases/$(database)/documents/receivables/$(id); }
+    function memberPath(id) { return /databases/$(database)/documents/members/$(id); }
+    function planPrice(id) { return get(/databases/$(database)/documents/plans/$(id)).data.price; }
+    function paise(value) { return math.round(value * 100); }
+    function money(value) {
+      return value is number && value >= 0 && math.abs(value * 100 - paise(value)) < 0.000001;
+    }
+
+    // A receptionist must create the full-price receipt and/or outstanding balance
+    // in the same transaction as a registration or renewal. Old receipts cannot be reused.
+    match /members/{id} {
+      function newBalance(member, balance) {
+        let rx = member.membershipDueId;
+        return (balance == 0 && rx == '') || (balance > 0 && rx != ''
+          && !exists(duePath(rx)) && getAfter(duePath(rx)).data.memberId == id
+          && paise(getAfter(duePath(rx)).data.amount) == paise(balance));
+      }
+      function newSale(member) {
+        let receipt = member.membershipPaymentId;
+        let pay = getAfter(paymentPath(receipt)).data;
+        return !exists(paymentPath(receipt)) && pay.memberId == id && pay.planId == member.planId
+          && pay.expiryDate == member.expiryDate && newBalance(member, pay.dueAtSale);
+      }
+      function registration(member) {
+        return member.membershipPaymentId == ''
+          ? newBalance(member, planPrice(member.planId))
+          : newSale(member);
+      }
+      allow read: if desk();
+      allow create: if admin() || (reception() && registration(request.resource.data));
+      allow update: if admin() || (reception() && (
+        changedOnly(['name','phone','email','dob','gender','address','emergency','photo'])
+        || (changedOnly(['planId','planName','expiryDate','membershipPaymentId','membershipDueId'])
+          && request.resource.data.membershipPaymentId != '' && newSale(request.resource.data))));
+      allow delete: if admin();
+    }
+
+    match /payments/{id} {
+      function validSale(p) {
+        let member = getAfter(memberPath(p.memberId)).data;
+        return member.membershipPaymentId == id && member.planId == p.planId
+          && p.discountAmount == 0 && money(p.dueAtSale) && p.planPrice == planPrice(p.planId)
+          && paise(p.amount) + paise(p.dueAtSale) == paise(p.planPrice);
+      }
+      function validCollection(p) {
+        let rx = getAfter(duePath(p.relatedReceivableId)).data;
+        return rx.lastCollectionId == id && rx.memberId == p.memberId
+          && get(duePath(p.relatedReceivableId)).data.status == 'pending'
+          && paise(get(duePath(p.relatedReceivableId)).data.amount) == paise(rx.amount) + paise(p.amount);
+      }
+      allow read: if desk();
+      allow create: if admin() || (reception() && id == 'pay_' + request.resource.data.receiptNo
+        && request.resource.data.receiptNo.matches('RCP[0-9]+')
+        && money(request.resource.data.amount) && request.resource.data.amount > 0
+        && request.resource.data.mode in ['Cash','Card','UPI']
+        && (request.resource.data.planId == ''
+            ? validCollection(request.resource.data) : validSale(request.resource.data)));
+      allow update, delete: if admin();
+    }
+
+    match /receivables/{id} {
+      function validOpening(rx) {
+        let member = getAfter(memberPath(rx.memberId)).data;
+        return member.membershipDueId == id && member.membershipPaymentId == rx.relatedPayId
+          && rx.status == 'pending' && money(rx.amount) && rx.amount > 0;
+      }
+      function validCollection(rx) {
+        let pay = getAfter(paymentPath(rx.lastCollectionId)).data;
+        return changedOnly(['amount','status','collectedAt','lastCollectionId'])
+          && resource.data.status == 'pending' && money(rx.amount) && rx.amount < resource.data.amount
+          && !exists(paymentPath(rx.lastCollectionId)) && pay.planId == ''
+          && pay.relatedReceivableId == id && pay.memberId == rx.memberId
+          && paise(resource.data.amount) == paise(pay.amount) + paise(rx.amount)
+          && ((rx.amount == 0 && rx.status == 'collected') || (rx.amount > 0 && rx.status == 'pending'));
+      }
+      allow read: if desk();
+      allow create: if admin() || (reception() && validOpening(request.resource.data));
+      allow update: if admin() || (reception() && validCollection(request.resource.data));
+      allow delete: if admin();
+    }
+    // Unlisted paths and operations are denied by default.
+  }
+}

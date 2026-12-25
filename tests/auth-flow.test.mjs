@@ -99,16 +99,18 @@ function makeStartupHarness(loaded = true) {
     auth,
     onAuthStateChanged: (_, cb) => { observer = cb; },
     showLoader: () => {},
-    fetchUserRole: async () => { events.push('role'); },
+    fetchUserRole: async () => { events.push('role'); return { role: 'admin' }; },
+    clearSession: () => {},
+    watchAccess: () => () => {},
+    hasAccess: scope => scope === 'admin',
+    sessionReady: false, unsubscribeProfile: null,
     load: async () => { events.push('load'); return loaded; },
     initDefaults: async () => { events.push('defaults'); },
-    syncMissingDues: async () => { events.push('dues'); },
     setupDashboardListeners: () => { events.push('listeners'); },
     startIdleTimer: () => {},
     stopIdleTimer: () => {},
     showApp: () => { events.push('app'); },
     showLoginPage: () => { events.push('login'); },
-    checkFirstRun: async () => false,
     signOut: async () => { auth.currentUser = null; },
     toast() {},
     console: { warn() {} },
@@ -129,7 +131,7 @@ test('signed-out startup does not read or modify gym business data', async () =>
 test('signed-in startup fetches role before data and only then opens app', async () => {
   const { events, observe } = makeStartupHarness();
   await observe({ uid: 'test-user' });
-  assert.deepEqual(events, ['role','load','defaults','dues','listeners','app']);
+  assert.deepEqual(events, ['role','load','defaults','listeners','app']);
 });
 
 test('failed data load never seeds plans or syncs dues and is distinguished from credentials', async () => {

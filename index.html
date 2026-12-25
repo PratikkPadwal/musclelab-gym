@@ -9,6 +9,7 @@
   <script src="https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js"></script>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
   <style>
+    [hidden] { display: none !important; }
     *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
 
     :root {
@@ -464,7 +465,6 @@
     .loader-text { color:var(--text2);font-size:13px;font-weight:500;letter-spacing:0.3px; }
 
     /* ── SETUP SCREEN ────────────────────────────────────── */
-    #setupPage { min-height:100vh;display:none;align-items:center;justify-content:center;background:var(--bg);background-image:radial-gradient(ellipse 80% 50% at 50% -10%,rgba(227,30,36,0.10) 0%,transparent 60%); }
 
     /* ── RECEIVABLES ─────────────────────────────────────── */
     .pending-due-amt { color:var(--warning);font-weight:700; }
@@ -535,33 +535,6 @@
   </div>
 </div>
 
-<!-- ══════════════════ SETUP PAGE ══════════════════ -->
-<div id="setupPage">
-  <div class="login-box">
-    <div class="login-logo">
-      <img src="IMG_9931.PNG" alt="MuscleLab Gym" style="width:100%;max-width:320px;object-fit:contain;margin-bottom:2px">
-    </div>
-    <h2 class="login-title">Create Admin Account</h2>
-    <p class="login-subtitle">No admin found. Set up your first admin account to get started.</p>
-    <form onsubmit="setupAdmin(event)">
-      <div class="form-group">
-        <label>Full Name</label>
-        <input type="text" id="setupName" placeholder="Your full name" required>
-      </div>
-      <div class="form-group">
-        <label>Email</label>
-        <input type="email" id="setupEmail" placeholder="admin@yourgym.com" required>
-      </div>
-      <div class="form-group">
-        <label>Password</label>
-        <input type="password" id="setupPass" placeholder="Min 6 characters" required minlength="6">
-      </div>
-      <div id="setupError" class="login-error" style="display:none"></div>
-      <button type="submit" class="btn btn-primary btn-full btn-lg" style="margin-top:4px">Create Admin Account &rarr;</button>
-    </form>
-  </div>
-</div>
-
 <!-- ══════════════════ MAIN APP ══════════════════ -->
 <div id="appContainer" style="display:none">
 
@@ -574,17 +547,17 @@
     </div>
     <nav class="sidebar-nav">
       <a class="nav-item" data-page="dashboard" onclick="navigate('dashboard')"><span class="nav-icon">🏠</span><span>Dashboard</span></a>
-      <a class="nav-item" data-page="members"   data-requires-role="admin receptionist" onclick="navigate('members')"><span class="nav-icon">👥</span><span>Members</span></a>
-      <a class="nav-item" data-page="plans"     data-requires-role="admin receptionist" onclick="navigate('plans')"><span class="nav-icon">💳</span><span>Plans</span></a>
-      <a class="nav-item" data-page="payments"  data-requires-role="admin receptionist" onclick="navigate('payments')"><span class="nav-icon">💰</span><span>Payments</span></a>
+      <a class="nav-item" data-page="members" onclick="navigate('members')"><span class="nav-icon">👥</span><span>Members</span></a>
+      <a class="nav-item" data-page="plans" onclick="navigate('plans')"><span class="nav-icon">💳</span><span>Plans</span></a>
+      <a class="nav-item" data-page="payments" onclick="navigate('payments')"><span class="nav-icon">💰</span><span>Payments</span></a>
       <a class="nav-item" data-page="dues" onclick="navigate('dues')"><span class="nav-icon">💸</span><span>Dues</span></a>
       <a class="nav-item" data-page="personaltraining" onclick="navigate('personaltraining')"><span class="nav-icon">🏋️</span><span>Personal Training</span></a>
       <a class="nav-item" data-page="expenses" onclick="navigate('expenses')"><span class="nav-icon">🧾</span><span>Expenses</span></a>
       <a class="nav-item" data-page="enquiries" onclick="navigate('enquiries')"><span class="nav-icon">📋</span><span>Enquiries</span></a>
-      <a class="nav-item" data-page="staff"     data-requires-role="admin" onclick="navigate('staff')"><span class="nav-icon">👨‍💼</span><span>Staff</span></a>
-      <a class="nav-item" data-page="analytics" data-requires-role="admin" onclick="navigate('analytics')"><span class="nav-icon">📈</span><span>Analytics</span></a>
-      <a class="nav-item" data-page="reports"   data-requires-role="admin receptionist" onclick="navigate('reports')"><span class="nav-icon">📊</span><span>Reports</span></a>
-      <a class="nav-item" data-page="settings"  data-requires-role="admin" onclick="navigate('settings')"><span class="nav-icon">⚙️</span><span>Settings</span></a>
+      <a class="nav-item" data-page="staff" onclick="navigate('staff')"><span class="nav-icon">👨‍💼</span><span>Staff</span></a>
+      <a class="nav-item" data-page="analytics" onclick="navigate('analytics')"><span class="nav-icon">📈</span><span>Analytics</span></a>
+      <a class="nav-item" data-page="reports" onclick="navigate('reports')"><span class="nav-icon">📊</span><span>Reports</span></a>
+      <a class="nav-item" data-page="settings" onclick="navigate('settings')"><span class="nav-icon">⚙️</span><span>Settings</span></a>
     </nav>
     <div class="sidebar-footer">
       <a class="nav-item nav-logout" onclick="doLogout()"><span class="nav-icon">🚪</span><span>Logout</span></a>
@@ -609,13 +582,17 @@
             <div class="section-sub" id="dashDate"></div>
           </div>
         </div>
-        <div class="stats-grid" id="statsGrid"></div>
-        <div class="quick-actions">
-          <button class="btn btn-primary" data-requires-role="admin receptionist" onclick="openMemberModal()">➕ Add Member</button>
-          <button class="btn btn-secondary" data-requires-role="admin receptionist" onclick="openPaymentModal()">💰 Record Payment</button>
+        <div class="card" data-access="trainer">
+          <div class="section-header"><div class="section-title">My clients and sessions</div></div>
+          <div id="trainerSessions" class="table-wrapper"></div>
+        </div>
+        <div class="stats-grid" id="statsGrid" data-access="desk"></div>
+        <div class="quick-actions" data-access="desk">
+          <button class="btn btn-primary" data-access="desk" onclick="openMemberModal()">➕ Add Member</button>
+          <button class="btn btn-secondary" data-access="desk" onclick="openPaymentModal()">💰 Record Payment</button>
           <button class="btn btn-secondary" onclick="openEnquiryModal()">📋 Add Enquiry</button>
         </div>
-        <div class="dashboard-grid">
+        <div class="dashboard-grid" data-access="desk">
           <div>
             <div class="card">
               <div class="section-header"><div class="section-title">Recent Members</div><a onclick="navigate('members')" style="color:var(--primary);font-size:12px">View all →</a></div>
@@ -649,7 +626,7 @@
       <div id="membersPage" class="page">
         <div class="section-header" style="margin-bottom:18px">
           <div><div class="section-title" style="font-size:20px">Members</div><div class="section-sub">Manage gym members</div></div>
-          <button class="btn btn-primary" data-requires-role="admin receptionist" onclick="openMemberModal()">➕ Add Member</button>
+          <button class="btn btn-primary" data-access="desk" onclick="openMemberModal()">➕ Add Member</button>
         </div>
         <div class="toolbar">
           <div class="search-box">🔍 <input type="text" id="memberSearch" placeholder="Search by name or phone…" oninput="renderMembers()"></div>
@@ -667,7 +644,7 @@
       <div id="plansPage" class="page">
         <div class="section-header" style="margin-bottom:22px">
           <div><div class="section-title" style="font-size:20px">Membership Plans</div><div class="section-sub">Manage pricing &amp; packages</div></div>
-          <button class="btn btn-primary" data-requires-role="admin" onclick="openPlanModal()">➕ Add Plan</button>
+          <button class="btn btn-primary" data-access="admin" onclick="openPlanModal()">➕ Add Plan</button>
         </div>
         <div class="plans-grid" id="plansGrid"></div>
       </div>
@@ -676,12 +653,12 @@
       <div id="paymentsPage" class="page">
         <div class="section-header" style="margin-bottom:18px">
           <div><div class="section-title" style="font-size:20px">Payments</div><div class="section-sub">Track all transactions</div></div>
-          <div style="display:flex;gap:8px" data-requires-role="admin receptionist">
-            <button class="btn btn-secondary" onclick="exportCSV()">📤 Export CSV</button>
+          <div style="display:flex;gap:8px" data-access="desk">
+            <button class="btn btn-secondary" data-access="admin" onclick="exportCSV()">📤 Export CSV</button>
             <button class="btn btn-primary" onclick="openPaymentModal()">➕ Record Payment</button>
           </div>
         </div>
-        <div class="daily-summary" id="dailySummary"></div>
+        <div class="daily-summary" id="dailySummary" data-access="admin"></div>
         <div class="toolbar">
           <div class="search-box">🔍 <input type="text" id="paySearch" placeholder="Search by member…" oninput="renderPayments()"></div>
           <input type="date" class="filter-select" id="payFrom" onchange="renderPayments()">
@@ -727,8 +704,8 @@
       <!-- ─── STAFF ─────────────────────────────── -->
       <div id="staffPage" class="page">
         <div class="section-header" style="margin-bottom:22px">
-          <div><div class="section-title" style="font-size:20px">Staff</div><div class="section-sub">Manage gym team</div></div>
-          <button class="btn btn-primary" data-requires-role="admin" onclick="openStaffModal()">➕ Add Staff</button>
+          <div><div class="section-title" style="font-size:20px">Staff</div><div class="section-sub">Staff details and salaries. Manage login access in Settings.</div></div>
+          <button class="btn btn-primary" data-access="admin" onclick="openStaffModal()">➕ Add Staff</button>
         </div>
         <div class="staff-grid" id="staffGrid"></div>
       </div>
@@ -874,10 +851,10 @@
       <!-- ─── PERSONAL TRAINING ──────────────────── -->
       <div id="personaltrainingPage" class="page">
         <div class="section-header" style="margin-bottom:18px">
-          <div><div class="section-title" style="font-size:20px">🏋️ Personal Training</div><div class="section-sub">Track PT sessions &amp; revenue</div></div>
+          <div><div class="section-title" style="font-size:20px">🏋️ Personal Training</div><div class="section-sub">Track personal training records<span data-access="admin">. Assign a login below to share a record with a trainer.</span></div></div>
           <button class="btn btn-primary" onclick="openPTModal()">➕ Add Record</button>
         </div>
-        <div id="ptSummary" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:12px;margin-bottom:20px"></div>
+        <div id="ptSummary" data-access="admin" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:12px;margin-bottom:20px"></div>
         <div class="toolbar">
           <div class="search-box">🔍 <input type="text" id="ptSearch" placeholder="Search by member or trainer…" oninput="renderPersonalTraining()"></div>
           <input type="date" class="filter-select" id="ptFrom" onchange="renderPersonalTraining()">
@@ -942,7 +919,7 @@
             <div class="form-grid" style="max-width:700px">
               <div class="form-group"><label>Full Name *</label><input type="text" id="newUserName" placeholder="Enter full name"></div>
               <div class="form-group"><label>Email *</label><input type="email" id="newUserEmail" placeholder="user@email.com"></div>
-              <div class="form-group"><label>Password *</label><input type="password" id="newUserPass" placeholder="Min 6 characters"></div>
+              <div class="form-group"><label>Password *</label><input type="password" id="newUserPass" autocomplete="new-password" placeholder="Min 6 characters"></div>
               <div class="form-group">
                 <label>Role *</label>
                 <select id="newUserRole">
@@ -1036,7 +1013,7 @@
           </select>
         </div>
         <div class="form-group col-span-2" id="mPayDueWrap">
-          <label>Due / Pending Amount (₹) <span style="color:var(--text2);font-weight:400;font-size:11px">auto-calculated · edit if needed</span></label>
+          <label>Due / Pending Amount (₹) <span style="color:var(--text2);font-weight:400;font-size:11px">auto-calculated<span data-access="admin"> · reduce to apply a discount</span></span></label>
           <input type="number" id="mPayDue" placeholder="0" min="0" value="0">
         </div>
         <div class="form-group col-span-2">
@@ -1109,7 +1086,7 @@
       <div class="form-group"><label>Date *</label><input type="date" id="payDate"></div>
       <div class="form-group"><label>Note</label><input type="text" id="payNote" placeholder="Optional note"></div>
       <div class="form-group">
-        <label>Due / Pending Amount (₹) <span style="color:var(--text2);font-weight:400;font-size:11px">auto-calculated · edit if needed</span></label>
+        <label>Due / Pending Amount (₹) <span style="color:var(--text2);font-weight:400;font-size:11px">auto-calculated<span data-access="admin"> · reduce to apply a discount</span></span></label>
         <input type="number" id="payDue" placeholder="0" min="0" value="0" style="background:var(--bg4)">
       </div>
     </div>
@@ -1302,6 +1279,28 @@
   </div>
 </div>
 
+<!-- A name in the PT log is not an account identifier. Only an admin links a login. -->
+<div class="modal-overlay" id="assignmentModal">
+  <div class="modal modal-sm">
+    <div class="modal-header">
+      <div class="modal-title">Assign trainer access</div>
+      <button class="modal-close" onclick="closeModal('assignmentModal')">&#10005;</button>
+    </div>
+    <div class="modal-body">
+      <div class="form-group">
+        <label for="trainerAccount">Trainer login</label>
+        <select id="trainerAccount"></select>
+      </div>
+      <div class="section-sub" id="assignmentInfo"></div>
+      <p class="section-sub">Only the client name, record date and session count will be shared. Changing the login removes the previous trainer’s access.</p>
+    </div>
+    <div class="modal-footer">
+      <button class="btn btn-secondary" onclick="closeModal('assignmentModal')">Cancel</button>
+      <button class="btn btn-primary" onclick="saveAssignment()">Save access</button>
+    </div>
+  </div>
+</div>
+
 <!-- EXPENSE MODAL -->
 <div class="modal-overlay" id="expenseModal">
   <div class="modal modal-sm">
@@ -1362,8 +1361,8 @@
 <!-- ══════════════════ SCRIPT ══════════════════ -->
 <script type="module">
 import { initializeApp } from "https://www.gstatic.com/firebasejs/12.14.0/firebase-app.js";
-import { getFirestore, collection, getDocs, getDoc, setDoc, updateDoc, deleteDoc, doc, onSnapshot, runTransaction } from "https://www.gstatic.com/firebasejs/12.14.0/firebase-firestore.js";
-import { getAuth, signInWithEmailAndPassword, signOut, onAuthStateChanged, createUserWithEmailAndPassword, sendPasswordResetEmail } from "https://www.gstatic.com/firebasejs/12.14.0/firebase-auth.js";
+import { getFirestore, collection, getDocsFromServer, getDocFromServer, setDoc, updateDoc, deleteDoc, doc, onSnapshot, runTransaction } from "https://www.gstatic.com/firebasejs/12.14.0/firebase-firestore.js";
+import { getAuth, initializeAuth, inMemoryPersistence, signInWithEmailAndPassword, signOut, onAuthStateChanged, createUserWithEmailAndPassword, sendPasswordResetEmail } from "https://www.gstatic.com/firebasejs/12.14.0/firebase-auth.js";
 
 // ─────────────────────────────────────────────────────────────────
 //  FIREBASE
@@ -1380,7 +1379,7 @@ const _app    = initializeApp(firebaseConfig);
 const _appAux = initializeApp(firebaseConfig, 'aux'); // secondary instance — create users without logging out admin
 const db      = getFirestore(_app);
 const auth    = getAuth(_app);
-const authAux = getAuth(_appAux);
+const authAux = initializeAuth(_appAux, { persistence: inMemoryPersistence });
 
 // ─────────────────────────────────────────────────────────────────
 //  IDLE AUTO-LOGOUT  (8 hours of inactivity → sign out)
@@ -1396,8 +1395,7 @@ function _resetIdleTimer() {
     toast('⚠️ You will be logged out in 1 minute due to inactivity.', 'error');
   }, IDLE_WARN_MS);
   _idleTimer = setTimeout(async () => {
-    toast('🔒 Session expired due to inactivity.', 'error');
-    await signOut(auth);
+    await endSession('Session expired due to inactivity. Please sign in again.');
   }, IDLE_TIMEOUT_MS);
 }
 
@@ -1419,13 +1417,16 @@ function stopIdleTimer() {
 // ─────────────────────────────────────────────────────────────────
 async function fsSet(coll, id, data) {
   const { id: _id, ...rest } = data;
+  requireWrite(coll, 'create');
   await setDoc(doc(db, coll, id), rest);
 }
 async function fsUpdate(coll, id, changes) {
   const { id: _id, ...rest } = changes;
+  requireWrite(coll, 'update');
   await updateDoc(doc(db, coll, id), rest);
 }
 async function fsDelete(coll, id) {
+  requireWrite(coll, 'delete');
   await deleteDoc(doc(db, coll, id));
 }
 
@@ -1447,85 +1448,86 @@ let _invoicePayId   = null;
 let _collectRxId    = null;
 let _financialWriteInProgress = false;
 
-const S = {
-  members: [], plans: [], payments: [], enquiries: [], staff: [], receivables: [],
-  personalTraining: [], expenses: [],
-  gymSettings: { name:'', phone:'', address:'', tagline:'', signature:'' },
-  editMemberId: null, editPlanId: null, editEnqId: null, editStaffId: null,
-  charts: {}
+let sessionReady = false;
+let assignmentId = null;
+let unsubscribeProfile = null;
+let _dashUnsubs = [];
+function emptyState() {
+  return {
+    members: [], plans: [], payments: [], enquiries: [], staff: [], receivables: [],
+    personalTraining: [], expenses: [],
+    gymSettings: { name:'', phone:'', address:'', tagline:'', signature:'' },
+    editMemberId: null, editPlanId: null, editEnqId: null, editStaffId: null,
+    trainerSessions: [], charts: {}
+  };
+}
+let S = emptyState();
+
+// Every route, action and collection must explicitly opt in to a role.
+const ROLES = ['admin', 'receptionist', 'trainer'];
+const ACCESS = {
+  signedIn: ROLES, admin: ['admin'], desk: ['admin', 'receptionist'], trainer: ['trainer']
 };
+const PAGE_ACCESS = {
+  dashboard: 'signedIn', members: 'desk', plans: 'desk', payments: 'desk', dues: 'desk',
+  enquiries: 'desk', personaltraining: 'desk', staff: 'admin', analytics: 'admin',
+  reports: 'admin', settings: 'admin', expenses: 'admin'
+};
+const READ_ACCESS = {
+  members: 'desk', plans: 'desk', payments: 'desk', enquiries: 'desk', receivables: 'desk',
+  personalTraining: 'desk', staff: 'admin', expenses: 'admin', trainerSessions: 'trainer'
+};
+function hasAccess(scope) {
+  return !!currentUser?.uid && currentUser.uid === auth.currentUser?.uid &&
+    Object.hasOwn(ACCESS, scope) && ACCESS[scope].includes(currentUserRole);
+}
+function canVisit(page) {
+  return sessionReady && Object.hasOwn(PAGE_ACCESS, page) && hasAccess(PAGE_ACCESS[page]);
+}
+function requireWrite(coll, operation) {
+  // Payments and balance changes go through transactions, never these generic helpers.
+  if (hasAccess('admin')) return;
+  if (hasAccess('desk') && (
+    (coll === 'enquiries' && ['create', 'update'].includes(operation)) ||
+    (coll === 'members' && operation === 'update') ||
+    (coll === 'personalTraining' && operation === 'create'))) return;
+  throw new Error('Access denied');
+}
+function sessionIsCurrent(generation) {
+  return generation === authGeneration && hasAccess('signedIn');
+}
+function dataSources() {
+  return Object.keys(READ_ACCESS).filter(key => hasAccess(READ_ACCESS[key])).map(key => [
+    key, key === 'trainerSessions' ? collection(db, 'users', currentUser.uid, 'sessions') : collection(db, key)
+  ]);
+}
+function rows(snapshot) {
+  return snapshot.docs.map(d => ({ ...d.data(), id: d.id }));
+}
 
 // ─────────────────────────────────────────────────────────────────
 //  STORAGE — Firestore
 // ─────────────────────────────────────────────────────────────────
-async function load() {
+async function load(stillCurrent) {
   try {
-    const [mSnap, plSnap, pySnap, eSnap, stSnap, rxSnap, gsSnap, ptSnap, exSnap] = await Promise.all([
-      getDocs(collection(db, 'members')),
-      getDocs(collection(db, 'plans')),
-      getDocs(collection(db, 'payments')),
-      getDocs(collection(db, 'enquiries')),
-      getDocs(collection(db, 'staff')),
-      getDocs(collection(db, 'receivables')),
-      getDoc(doc(db, 'settings', 'gym')),
-      getDocs(collection(db, 'personalTraining')),
-      getDocs(collection(db, 'expenses')),
+    const sources = dataSources();
+    const [collections, settings] = await Promise.all([
+      Promise.all(sources.map(async ([key, ref]) => [key, rows(await getDocsFromServer(ref))])),
+      hasAccess('desk') ? getDocFromServer(doc(db, 'settings', 'gym')) : null
     ]);
-    S.members          = mSnap.docs.map(d  => ({ ...d.data(), id: d.id }));
-    S.plans            = plSnap.docs.map(d => ({ ...d.data(), id: d.id }));
-    S.payments         = pySnap.docs.map(d => ({ ...d.data(), id: d.id }));
-    S.enquiries        = eSnap.docs.map(d  => ({ ...d.data(), id: d.id }));
-    S.staff            = stSnap.docs.map(d => ({ ...d.data(), id: d.id }));
-    S.receivables      = rxSnap.docs.map(d => ({ ...d.data(), id: d.id }));
-    S.personalTraining = ptSnap.docs.map(d => ({ ...d.data(), id: d.id }));
-    S.expenses         = exSnap.docs.map(d => ({ ...d.data(), id: d.id }));
-    if (gsSnap.exists()) Object.assign(S.gymSettings, gsSnap.data());
+    if (!stillCurrent()) return false;
+    for (const [key, records] of collections) S[key] = records;
+    if (settings?.exists()) Object.assign(S.gymSettings, settings.data());
     return true;
-  } catch(e) {
-    console.warn('Gym data load failed:', e?.code || 'unknown');
+  } catch (err) {
+    console.warn('Gym data load failed:', err?.code || 'unknown');
     return false;
   }
 }
 
-// One-time sync: create receivable records for existing partial payments that were
-// recorded before due-tracking was added. Safe to run on every load — skips
-// payments that already have a receivable or are fully paid.
-async function syncMissingDues() {
-  const created = [];
-  for (const p of S.payments) {
-    // New transactions create their dues atomically and record the original balance.
-    // Never reconstruct them from today's plan price (or revive an intentionally settled due).
-    if (Object.prototype.hasOwnProperty.call(p, 'dueAtSale')) continue;
-    // Skip if a receivable already exists for this payment
-    if (S.receivables.some(r => r.relatedPayId === p.id)) continue;
-    const plan = S.plans.find(pl => pl.id === p.planId);
-    if (!plan) continue;
-    const due = Math.round((plan.price - Number(p.amount || 0)) * 100) / 100;
-    if (due <= 0) continue;
-    const member = S.members.find(m => m.id === p.memberId);
-    const rx = {
-      id: uid('rx'),
-      memberId:         p.memberId,
-      memberName:       p.memberName || (member ? member.name : ''),
-      phone:            member ? member.phone : '',
-      amount:           due,
-      description:      `Balance for ${plan.name} (${p.receiptNo})`,
-      relatedReceiptNo: p.receiptNo,
-      relatedPayId:     p.id,
-      createdAt:        p.date || todayStr(),
-      status:           'pending',
-    };
-    S.receivables.push(rx);
-    created.push(fsSet('receivables', rx.id, rx));
-  }
-  if (created.length) {
-    await Promise.all(created);
-    console.log(`[syncMissingDues] Created ${created.length} missing due record(s).`);
-  }
-}
-
+// Never reconstruct old balances from today's plan price on sign-in.
 async function initDefaults() {
-  if (S.plans.length === 0) {
+  if (hasAccess('admin') && S.plans.length === 0) {
     const defaults = [
       { id: uid('plan'), name: 'Monthly',     days: 30,  price: 1000, desc: 'Full access for 1 month' },
       { id: uid('plan'), name: 'Quarterly',   days: 90,  price: 2500, desc: 'Full access for 3 months' },
@@ -1559,8 +1561,19 @@ function addDays(dateStr, n) {
   return `${d.getFullYear()}-${pad2(d.getMonth()+1)}-${pad2(d.getDate())}`;
 }
 
+function escapeHTML(value) {
+  return String(value ?? '').replace(/[&<>"']/g, char => ({
+    '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
+  })[char]);
+}
+
+// Generated IDs are plain strings. Never interpolate an untrusted ID as inline code.
+function actionId(id) {
+  return typeof id === 'string' && /^[a-zA-Z0-9_-]+$/.test(id) ? id : '';
+}
+
 function fmtDate(s) {
-  if (!s) return '—';
+  if (typeof s !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(s)) return '—';
   const [y,m,d] = s.split('-');
   return `${d}/${m}/${y}`;
 }
@@ -1582,7 +1595,7 @@ function statusBadge(st) {
 
 function enqBadge(st) {
   const m = { New:'badge-blue', Contacted:'badge-gray', Interested:'badge-purple', Converted:'badge-green', Lost:'badge-red' };
-  return `<span class="badge ${m[st]||'badge-gray'}">${st}</span>`;
+  return `<span class="badge ${m[st]||'badge-gray'}">${escapeHTML(st)}</span>`;
 }
 
 function nextMemberId() {
@@ -1618,6 +1631,7 @@ function saleAmounts(plan, paid, dueInput) {
   // discount. Persist it so a later price change cannot recreate the discount as a due.
   const due = String(dueInput).trim() === '' ? balance : moneyPaise(dueInput, 'Due');
   if (due > balance) throw new Error('Due cannot exceed the unpaid plan balance');
+  if (due < balance && !hasAccess('admin')) throw new Error('Only an admin can apply a discount');
   return { amount: paid / 100, planPrice: price / 100,
     dueAtSale: due / 100, discountAmount: (balance - due) / 100 };
 }
@@ -1699,7 +1713,7 @@ function toast(msg, type='success') {
   const icons = { success:'✅', error:'❌', info:'ℹ️', warning:'⚠️' };
   const el = document.createElement('div');
   el.className = `toast toast-${type}`;
-  el.innerHTML = `<span>${icons[type]||'•'}</span><span>${msg}</span>`;
+  el.textContent = `${icons[type] || '•'}  ${msg}`;
   document.getElementById('toastContainer').appendChild(el);
   setTimeout(() => { el.style.animation = 'toastOut 0.3s ease forwards'; setTimeout(()=>el.remove(),300); }, 3200);
 }
@@ -1712,7 +1726,9 @@ function confirm2(title, text, cb, icon='🗑️') {
   document.getElementById('confirmIcon').textContent = icon;
   document.getElementById('confirmTitle').textContent = title;
   document.getElementById('confirmText').textContent = text;
-  _confirmCb = cb;
+  document.getElementById('confirmOk').textContent = title === 'Revoke Access' ? 'Revoke' : title === 'Logout' ? 'Log out' : 'Delete';
+  const generation = authGeneration;
+  _confirmCb = () => { if (sessionIsCurrent(generation)) return cb(); };
   openModal('confirmModal');
   document.getElementById('confirmOk').onclick = () => { closeModal('confirmModal'); _confirmCb && _confirmCb(); };
 }
@@ -1723,89 +1739,80 @@ function confirm2(title, text, cb, icon='🗑️') {
 function openModal(id) { document.getElementById(id).classList.add('active'); }
 function closeModal(id) { document.getElementById(id).classList.remove('active'); }
 
-document.querySelectorAll('.modal-overlay').forEach(o => {
-  o.addEventListener('click', e => { if (e.target === o) closeModal(o.id); });
+document.addEventListener('click', e => {
+  if (e.target.classList?.contains('modal-overlay')) closeModal(e.target.id);
 });
 
-// ─────────────────────────────────────────────────────────────────
-//  AUTH
-// ─────────────────────────────────────────────────────────────────
+// Replace private views with their original empty markup on logout or identity changes.
+// This also drops passwords, pending confirmations, charts, photos and hidden invoices.
+const cleanViews = Array.from(document.querySelectorAll('#appContainer, .modal-overlay, #invoicePrintArea'),
+  el => el.cloneNode(true));
+function clearSession() {
+  sessionReady = false;
+  document.getElementById('appContainer').style.display = 'none';
+  stopIdleTimer();
+  unsubscribeProfile?.();
+  unsubscribeProfile = null;
+  _dashUnsubs.forEach(stop => stop());
+  _dashUnsubs = [];
+  currentUser = currentUserRole = null;
+  currentUserName = 'User';
+  _invoicePayId = _collectRxId = assignmentId = _confirmCb = null;
+  _financialWriteInProgress = false;
+  _currentReportTab = 'monthly';
+  Object.values(S.charts).forEach(chart => { try { chart.destroy(); } catch (_) {} });
+  S = emptyState();
+  for (const view of cleanViews) document.getElementById(view.id).replaceWith(view.cloneNode(true));
+  document.getElementById('toastContainer').replaceChildren();
+}
+
+function verifiedProfile(snapshot, uid) {
+  if (!snapshot.exists()) return null;
+  const data = snapshot.data();
+  if (!ROLES.includes(data.role) || ('uid' in data && data.uid !== uid)) return null;
+  // Original setup created admin profiles before the active flag existed.
+  if (data.active !== true && !(data.role === 'admin' && !('active' in data))) return null;
+  return data;
+}
+
 async function fetchUserRole(uid) {
-  try {
-    const userDoc = await getDoc(doc(db, 'users', uid));
-    if (userDoc.exists()) {
-      const data = userDoc.data();
-      if (data.active === false) {
-        await signOut(auth);
-        showLoginPage();
-        setTimeout(() => toast('Your access has been revoked. Contact admin.', 'error'), 600);
-        return;
-      }
-      currentUserRole = data.role || 'trainer';
-      currentUserName = data.name || currentUser?.email || 'User';
-    } else {
-      currentUserRole = 'trainer';
-      currentUserName = currentUser?.email || 'User';
-    }
-  } catch(e) {
-    currentUserRole = 'trainer';
-    currentUserName = 'User';
-  }
+  return verifiedProfile(await getDocFromServer(doc(db, 'users', uid)), uid);
+}
+
+function watchAccess(uid, stillCurrent) {
+  const revoke = () => {
+    if (stillCurrent()) void endSession('Your access changed or could not be verified. Please sign in again or contact an admin.');
+  };
+  return onSnapshot(doc(db, 'users', uid), { includeMetadataChanges: true }, snapshot => {
+    if (!stillCurrent() || snapshot.metadata.fromCache || snapshot.metadata.hasPendingWrites) return;
+    if (verifiedProfile(snapshot, uid)?.role !== currentUserRole) revoke();
+  }, revoke);
 }
 
 function applyRolePermissions() {
-  const role = currentUserRole || 'trainer';
-  const hu = document.getElementById('headerUserName');
-  if (hu) hu.textContent = `👤 ${currentUserName}`;
-  const wt = document.querySelector('#dashboardPage .section-title');
-  if (wt) wt.textContent = `Welcome back, ${currentUserName}! 👋`;
-  document.querySelectorAll('[data-requires-role]').forEach(el => {
-    const allowed = (el.dataset.requiresRole || '').split(' ').filter(Boolean);
-    el.style.display = allowed.includes(role) ? '' : 'none';
+  document.getElementById('headerUserName').textContent = `👤 ${currentUserName}`;
+  document.querySelector('#dashboardPage .section-title').textContent = `Welcome back, ${currentUserName}! 👋`;
+  document.querySelectorAll('.nav-item[data-page]').forEach(el => {
+    el.hidden = !canVisit(el.dataset.page);
   });
+  document.querySelectorAll('[data-access]').forEach(el => {
+    el.hidden = !hasAccess(el.dataset.access);
+  });
+  for (const id of ['mPayDue', 'payDue']) document.getElementById(id).readOnly = !hasAccess('admin');
 }
 
 function showLoginPage() {
-  document.getElementById('setupPage').style.display   = 'none';
   document.getElementById('appContainer').style.display = 'none';
   document.getElementById('loginPage').style.display   = 'flex';
   document.getElementById('loginUser').value = '';
   document.getElementById('loginPass').value = '';
+  document.getElementById('loginPass').type = 'password';
+  document.getElementById('toggleLoginPass').textContent = 'Show';
+  document.getElementById('toggleLoginPass').setAttribute('aria-pressed', 'false');
+  document.getElementById('forgotEmail').value = '';
+  hideForgotPassword();
   const errEl = document.getElementById('loginError');
   if (errEl) errEl.style.display = 'none';
-}
-
-function showSetupPage() {
-  document.getElementById('loginPage').style.display   = 'none';
-  document.getElementById('appContainer').style.display = 'none';
-  document.getElementById('setupPage').style.display   = 'flex';
-}
-
-async function checkFirstRun() {
-  const snap = await getDocs(collection(db, 'users'));
-  return snap.empty;
-}
-
-async function setupAdmin(e) {
-  e.preventDefault();
-  const name  = document.getElementById('setupName').value.trim();
-  const email = document.getElementById('setupEmail').value.trim();
-  const pass  = document.getElementById('setupPass').value;
-  const errEl = document.getElementById('setupError');
-  errEl.style.display = 'none';
-  showLoader(true);
-  try {
-    const cred = await createUserWithEmailAndPassword(auth, email, pass);
-    await setDoc(doc(db, 'users', cred.user.uid), { uid: cred.user.uid, name, email, role: 'admin' });
-    toast('Admin account created! Please log in.', 'success');
-    await signOut(auth);
-    showLoginPage();
-  } catch(err) {
-    errEl.textContent = err.message;
-    errEl.style.display = 'block';
-  } finally {
-    showLoader(false);
-  }
 }
 
 // Authentication feedback never discloses whether an email is registered.
@@ -1941,15 +1948,13 @@ async function handleLogin(e) {
 }
 
 function doLogout() {
-  confirm2('Logout', 'Are you sure you want to logout?', async () => {
-    showLoader(true);
-    try { stopIdleTimer(); await signOut(auth); } catch(e) { toast('Logout error: ' + e.message, 'error'); showLoader(false); }
-  }, '🚪');
+  confirm2('Logout', 'Are you sure you want to log out?', () => endSession(''), '🚪');
 }
 
 function showApp() {
+  if (!canVisit('dashboard')) return;
+  document.getElementById('loginPass').value = '';
   document.getElementById('loginPage').style.display   = 'none';
-  document.getElementById('setupPage').style.display   = 'none';
   document.getElementById('appContainer').style.display = 'flex';
   applyRolePermissions();
   navigate('dashboard');
@@ -1960,18 +1965,8 @@ function showApp() {
 // ─────────────────────────────────────────────────────────────────
 const PAGE_TITLES = { dashboard:'Dashboard', members:'Members', plans:'Plans', payments:'Payments', dues:'Pending Dues', reports:'Reports', enquiries:'Enquiries', staff:'Staff', analytics:'Analytics', settings:'Settings', personaltraining:'Personal Training', expenses:'Expenses' };
 
-const RESTRICTED_PAGES = {
-  members:   ['admin','receptionist'],
-  plans:     ['admin','receptionist'],
-  payments:  ['admin','receptionist'],
-  reports:   ['admin','receptionist'],
-  staff:     ['admin'],
-  analytics: ['admin'],
-  settings:  ['admin'],
-};
-
 function navigate(page) {
-  if (currentUserRole && RESTRICTED_PAGES[page] && !RESTRICTED_PAGES[page].includes(currentUserRole)) {
+  if (!canVisit(page)) {
     toast('Access denied', 'warning');
     return;
   }
@@ -1987,6 +1982,7 @@ function navigate(page) {
 }
 
 function renderPage(page) {
+  if (!canVisit(page)) return;
   const map = { dashboard:renderDashboard, members:renderMembers, plans:renderPlans, payments:renderPayments, dues:renderDuesPage, reports:renderReports, enquiries:renderEnquiries, staff:renderStaff, analytics:renderAnalytics, settings:renderSettings, personaltraining:renderPersonalTraining, expenses:renderExpenses };
   if (map[page]) map[page]();
 }
@@ -2008,8 +2004,11 @@ function closeSidebar() {
 //  PHOTO PREVIEW
 // ─────────────────────────────────────────────────────────────────
 function previewPhoto(input, previewId) {
+  if (previewId !== 'mPhotoPreview' && !(previewId === 'sfPhotoPreview' && hasAccess('admin'))) return;
+  const generation = authGeneration;
   if (input.files && input.files[0]) {
     resizeImg(input.files[0], data => {
+      if (!sessionIsCurrent(generation)) return;
       input.dataset.img = data;
       document.getElementById(previewId).innerHTML = `<img src="${data}" style="width:72px;height:72px;border-radius:50%;object-fit:cover;border:2px solid var(--primary);margin-top:4px">`;
     });
@@ -2019,28 +2018,55 @@ function previewPhoto(input, previewId) {
 // ─────────────────────────────────────────────────────────────────
 //  DASHBOARD — real-time via onSnapshot
 // ─────────────────────────────────────────────────────────────────
-let _dashUnsubs = [];
-function setupDashboardListeners() {
-  _dashUnsubs.forEach(u => u());
-  _dashUnsubs = [];
-  const refresh = () => {
-    if (document.getElementById('dashboardPage').classList.contains('active')) renderDashboard();
-  };
-  _dashUnsubs.push(
-    onSnapshot(collection(db,'members'),         snap => { S.members          = snap.docs.map(d => ({...d.data(),id:d.id})); refresh(); }),
-    onSnapshot(collection(db,'payments'),        snap => { S.payments         = snap.docs.map(d => ({...d.data(),id:d.id})); refresh(); }),
-    onSnapshot(collection(db,'receivables'),     snap => { S.receivables      = snap.docs.map(d => ({...d.data(),id:d.id})); refresh(); }),
-    onSnapshot(collection(db,'enquiries'),       snap => { S.enquiries        = snap.docs.map(d => ({...d.data(),id:d.id})); refresh(); }),
-    onSnapshot(collection(db,'personalTraining'),snap => { S.personalTraining = snap.docs.map(d => ({...d.data(),id:d.id})); refresh(); }),
-    onSnapshot(collection(db,'expenses'),        snap => { S.expenses         = snap.docs.map(d => ({...d.data(),id:d.id})); refresh(); })
-  );
+function setupDashboardListeners(stillCurrent) {
+  for (const [key, ref] of dataSources()) {
+    _dashUnsubs.push(onSnapshot(ref, { includeMetadataChanges: true }, snap => {
+      if (!stillCurrent() || snap.metadata.fromCache || snap.metadata.hasPendingWrites || !hasAccess(READ_ACCESS[key])) return;
+      S[key] = rows(snap);
+      if (canVisit('dashboard') && document.getElementById('dashboardPage').classList.contains('active')) {
+        renderDashboard();
+      }
+      if (key === 'personalTraining' && canVisit('personaltraining') &&
+          document.getElementById('personaltrainingPage').classList.contains('active')) renderPersonalTraining();
+    }, err => {
+      if (!stillCurrent()) return;
+      if (err.code === 'permission-denied') void endSession('Your access changed. Please sign in again.');
+      else toast('Live updates stopped. Reload the app to refresh your data.', 'error');
+    }));
+  }
+}
+
+function renderTrainerSessions() {
+  const wrap = document.getElementById('trainerSessions');
+  const records = [...S.trainerSessions].sort((a, b) => b.date.localeCompare(a.date));
+  if (!records.length) {
+    wrap.textContent = 'No clients assigned yet. An admin can assign records from Personal Training.';
+    return;
+  }
+  const table = document.createElement('table');
+  const header = table.createTHead().insertRow();
+  for (const title of ['Client', 'Record date', 'Sessions']) {
+    const th = document.createElement('th');
+    th.textContent = title;
+    header.appendChild(th);
+  }
+  const body = table.createTBody();
+  for (const entry of records) {
+    const row = body.insertRow();
+    for (const value of [entry.memberName, fmtDate(entry.date), entry.sessions || '—']) {
+      row.insertCell().textContent = value;
+    }
+  }
+  wrap.replaceChildren(table);
 }
 
 function renderDashboard() {
+  if (!canVisit('dashboard')) return;
   const d = new Date();
   const el = document.getElementById('dashDate');
   if (el) el.textContent = d.toLocaleDateString('en-IN',{weekday:'long',year:'numeric',month:'long',day:'numeric'});
 
+  if (hasAccess('trainer')) return renderTrainerSessions();
   let active=0, expiring=0, expired=0;
   const expiringList = [];
   S.members.forEach(m => {
@@ -2058,7 +2084,7 @@ function renderDashboard() {
   const stats = [
     { icon:'👥', val: S.members.length,        label:'Total Members',       cls:'' },
     { icon:'💪', val: active + expiring,         label:'Active Members',      cls:'green' },
-    { icon:'💰', val: fmtMoney(monthRev),        label:'Revenue This Month',  cls:'blue' },
+    ...(hasAccess('admin') ? [{ icon:'💰', val: fmtMoney(monthRev), label:'Revenue This Month', cls:'blue' }] : []),
     { icon:'⏳', val: expiring,                  label:'Expiring This Week',  cls:'orange' },
     { icon:'⚠️', val: fmtMoney(S.receivables.filter(r=>r.status==='pending').reduce((s,r)=>s+Number(r.amount||0),0)), label:'Pending Dues',  cls:'orange' },
     { icon:'📋', val: newEnq,                    label:'New Enquiries',       cls:'purple' },
@@ -2074,7 +2100,7 @@ function renderDashboard() {
     ? `<div class="empty-state" style="padding:28px"><div class="empty-icon">👥</div><div>No members yet</div></div>`
     : `<table><thead><tr><th>Name</th><th>Phone</th><th>Plan</th><th>Status</th></tr></thead><tbody>${rm.map(m=>{
         const st = getMemberStatus(m.expiryDate);
-        return `<tr><td><strong>${m.name}</strong></td><td class="td-muted">${m.phone}</td><td class="td-muted">${m.planName||'—'}</td><td>${statusBadge(st)}</td></tr>`;
+        return `<tr><td><strong>${escapeHTML(m.name)}</strong></td><td class="td-muted">${escapeHTML(m.phone)}</td><td class="td-muted">${escapeHTML(m.planName||'—')}</td><td>${statusBadge(st)}</td></tr>`;
       }).join('')}</tbody></table>`;
 
   // Recent Payments
@@ -2082,24 +2108,23 @@ function renderDashboard() {
   document.getElementById('dashRecentPayments').innerHTML = rp.length === 0
     ? `<div class="empty-state" style="padding:28px"><div class="empty-icon">💰</div><div>No payments yet</div></div>`
     : `<table><thead><tr><th>Member</th><th>Amount</th><th>Mode</th><th>Date</th><th></th></tr></thead><tbody>${rp.map(p=>
-        `<tr><td><strong>${p.memberName}</strong></td><td style="color:var(--success);font-weight:700">${fmtMoney(p.amount)}</td><td class="td-muted">${p.mode}</td><td class="td-muted">${fmtDate(p.date)}</td><td><button class="btn btn-icon btn-sm" title="View Invoice" onclick="openInvoiceModal('${p.id}')">🧾</button></td></tr>`
+        `<tr><td><strong>${escapeHTML(p.memberName)}</strong></td><td style="color:var(--success);font-weight:700">${fmtMoney(p.amount)}</td><td class="td-muted">${escapeHTML(p.mode)}</td><td class="td-muted">${fmtDate(p.date)}</td><td><button class="btn btn-icon btn-sm" title="View Invoice" onclick="openInvoiceModal('${actionId(p.id)}')">🧾</button></td></tr>`
       ).join('')}</tbody></table>`;
 
   // Pending Dues on dashboard
   const pendingRx = S.receivables.filter(r => r.status === 'pending');
-  const pendingTotal = pendingRx.reduce((s,r) => s + Number(r.amount||0), 0);
   document.getElementById('dashDuesBadge').textContent = pendingRx.length;
   document.getElementById('dashDuesList').innerHTML = pendingRx.length === 0
     ? `<div style="color:var(--text2);font-size:13px;text-align:center;padding:18px">✅ No pending dues</div>`
     : `${pendingRx.slice(0,5).map(r =>
         `<div class="expiry-item">
           <div>
-            <div style="font-weight:600;font-size:13px">${r.memberName}</div>
-            <div style="color:var(--text2);font-size:11px">${r.description||'—'}</div>
+            <div style="font-weight:600;font-size:13px">${escapeHTML(r.memberName)}</div>
+            <div style="color:var(--text2);font-size:11px">${escapeHTML(r.description||'—')}</div>
           </div>
           <div style="text-align:right">
             <div style="font-size:13px;font-weight:700;color:var(--warning)">${fmtMoney(r.amount)}</div>
-            <button class="btn btn-whatsapp btn-sm" onclick="sendWA_due('${r.id}')" style="margin-top:4px;padding:3px 8px;font-size:11px">💬 WA</button>
+            <button class="btn btn-whatsapp btn-sm" onclick="sendWA_due('${actionId(r.id)}')" style="margin-top:4px;padding:3px 8px;font-size:11px">💬 WA</button>
           </div>
         </div>`
       ).join('')}${pendingRx.length>5?`<div style="text-align:center;padding:8px;font-size:12px;color:var(--text2)">+${pendingRx.length-5} more — <a onclick="navigate('payments')" style="color:var(--primary);cursor:pointer">View all →</a></div>`:''}` ;
@@ -2111,12 +2136,12 @@ function renderDashboard() {
     : expiringList.map(m =>
         `<div class="expiry-item">
           <div>
-            <div style="font-weight:600;font-size:13px">${m.name}</div>
-            <div style="color:var(--text2);font-size:11px">${m.phone} · ${m.planName||'—'}</div>
+            <div style="font-weight:600;font-size:13px">${escapeHTML(m.name)}</div>
+            <div style="color:var(--text2);font-size:11px">${escapeHTML(m.phone)} · ${escapeHTML(m.planName||'—')}</div>
           </div>
           <div style="text-align:right">
             <div style="font-size:12px;color:var(--warning)">${fmtDate(m.expiryDate)}</div>
-            <button class="btn btn-whatsapp btn-sm" onclick="sendWA_expiry('${m.id}')" style="margin-top:4px;padding:3px 8px;font-size:11px">💬 WA</button>
+            <button class="btn btn-whatsapp btn-sm" onclick="sendWA_expiry('${actionId(m.id)}')" style="margin-top:4px;padding:3px 8px;font-size:11px">💬 WA</button>
           </div>
         </div>`
       ).join('');
@@ -2147,25 +2172,25 @@ function renderMembers() {
       <tbody>${list.map(m => {
         const st = getMemberStatus(m.expiryDate);
         const lp = getLastPaymentId(m.id);
-        const invoiceBtn = lp ? '<button class="btn btn-icon btn-sm" title="Last Invoice" onclick="openInvoiceModal(\'' + lp + '\')">🧾</button>' : '';
+        const invoiceBtn = lp ? '<button class="btn btn-icon btn-sm" title="Last Invoice" onclick="openInvoiceModal(\'' + actionId(lp) + '\')">🧾</button>' : '';
         const canEdit = ['admin','receptionist'].includes(currentUserRole);
-        const editBtn   = canEdit ? '<button class="btn btn-icon btn-sm" title="Edit" onclick="openMemberModal(\'' + m.id + '\')">✏️</button>' : '';
-        const deleteBtn = canEdit ? '<button class="btn btn-icon btn-sm" title="Delete" onclick="deleteMember(\'' + m.id + '\')" style="color:var(--danger)">🗑️</button>' : '';
+        const editBtn   = canEdit ? '<button class="btn btn-icon btn-sm" title="Edit" onclick="openMemberModal(\'' + actionId(m.id) + '\')">✏️</button>' : '';
+        const deleteBtn = hasAccess('admin') ? '<button class="btn btn-icon btn-sm" title="Delete" onclick="deleteMember(\'' + actionId(m.id) + '\')" style="color:var(--danger)">🗑️</button>' : '';
         return `<tr>
-          <td><span style="font-size:12px;color:var(--text2)">${m.id}</span></td>
-          <td><div class="member-thumb">${m.photo ? '<img src="' + m.photo + '" alt="">' : '👤'}</div></td>
-          <td><strong>${m.name}</strong></td>
-          <td class="td-muted">${m.phone}</td>
-          <td class="td-muted">${m.planName||'—'}</td>
+          <td><span style="font-size:12px;color:var(--text2)">${escapeHTML(m.id)}</span></td>
+          <td><div class="member-thumb">${m.photo ? '<img src="' + escapeHTML(m.photo) + '" alt="">' : '👤'}</div></td>
+          <td><strong>${escapeHTML(m.name)}</strong></td>
+          <td class="td-muted">${escapeHTML(m.phone)}</td>
+          <td class="td-muted">${escapeHTML(m.planName||'—')}</td>
           <td class="td-muted">${fmtDate(m.joinDate)}</td>
           <td class="td-muted">${fmtDate(m.expiryDate)}</td>
           <td>${statusBadge(st)}</td>
           <td><div class="actions-group">
-            <button class="btn btn-icon btn-sm" title="View Profile" onclick="openProfile('${m.id}')">👁️</button>
+            <button class="btn btn-icon btn-sm" title="View Profile" onclick="openProfile('${actionId(m.id)}')">👁️</button>
             ${editBtn}
             ${deleteBtn}
             ${invoiceBtn}
-            <button class="btn btn-whatsapp btn-sm" title="WhatsApp" onclick="sendWA_expiry('${m.id}')">💬</button>
+            <button class="btn btn-whatsapp btn-sm" title="WhatsApp" onclick="sendWA_expiry('${actionId(m.id)}')">💬</button>
           </div></td>
         </tr>`;
       }).join('')}</tbody>
@@ -2175,11 +2200,14 @@ function renderMembers() {
 function openMemberModal(memberId) {
   S.editMemberId = memberId || null;
   const isEdit = !!memberId;
+  for (const id of ['mJoinDate', 'mPlan']) {
+    document.getElementById(id).disabled = isEdit && !hasAccess('admin');
+  }
   document.getElementById('memberModalTitle').textContent = isEdit ? 'Edit Member' : 'Add New Member';
 
   // Populate plan dropdown
   document.getElementById('mPlan').innerHTML = '<option value="">Select a plan</option>' +
-    S.plans.map(p => `<option value="${p.id}">${p.name} — ${fmtMoney(p.price)}</option>`).join('');
+    S.plans.map(p => `<option value="${escapeHTML(p.id)}">${escapeHTML(p.name)} — ${fmtMoney(p.price)}</option>`).join('');
 
   // Reset photo
   const photo = document.getElementById('mPhoto');
@@ -2203,7 +2231,7 @@ function openMemberModal(memberId) {
     document.getElementById('mPayModeWrap').style.display = 'none';
     document.getElementById('mPayDueWrap').style.display = 'none';
     document.getElementById('mPhotoPreview').innerHTML = m.photo
-      ? `<img src="${m.photo}" style="width:72px;height:72px;border-radius:50%;object-fit:cover;border:2px solid var(--border)">` : '';
+      ? `<img src="${escapeHTML(m.photo)}" style="width:72px;height:72px;border-radius:50%;object-fit:cover;border:2px solid var(--border)">` : '';
   } else {
     document.getElementById('mId').value = nextMemberId();
     ['mName','mPhone','mEmail','mAddress','mEmergency'].forEach(id => document.getElementById(id).value='');
@@ -2239,6 +2267,8 @@ function updateMemberDue() {
 }
 
 async function saveMember() {
+  if (!hasAccess('desk')) return;
+  const generation = authGeneration;
   if (_financialWriteInProgress) return;
   const name = document.getElementById('mName').value.trim();
   const phone = document.getElementById('mPhone').value.trim();
@@ -2263,9 +2293,17 @@ async function saveMember() {
   showLoader(true);
   try {
     if (editId) {
-      const updates = { ...fields, expiryDate: addDays(joinDate, Number(plan.days)) };
+      const original = getMember(editId);
+      if (!original) throw new Error('Member no longer exists');
+      const { joinDate: _join, planId: _plan, planName: _name, ...updates } = fields;
+      // A contact edit must never reset a renewal or grant extra membership days.
+      if (original.joinDate !== joinDate || original.planId !== planId) {
+        if (!hasAccess('admin')) throw new Error('Only an admin can change an existing plan or join date here');
+        Object.assign(updates, { joinDate, planId, planName: plan.name, expiryDate: addDays(joinDate, Number(plan.days)) });
+      }
       if (newPhoto) updates.photo = newPhoto;
       await fsUpdate('members', editId, updates);
+      if (!sessionIsCurrent(generation)) return;
       upsertLocal(S.members, { id: editId, ...updates });
       toast('Member updated!', 'success');
     } else {
@@ -2276,6 +2314,7 @@ async function saveMember() {
       const firstNo = nextReceiptNo();
       const rxId = uid('rx');
       const result = await runTransaction(db, async tx => {
+        if (!sessionIsCurrent(generation)) throw new Error('Session changed');
         const memberRef = doc(db, 'members', id);
         const existing = await tx.get(memberRef);
         if (existing.exists()) throw new Error('Member ID already exists. Reopen the registration form to get a new ID');
@@ -2290,11 +2329,15 @@ async function saveMember() {
           expiryDate, note: 'Initial registration' } : null;
         const rx = sale.dueAtSale > 0
           ? saleReceivable(rxId, member, livePlan, payment, sale.dueAtSale, joinDate) : null;
+        member.membershipPaymentId = payment?.id || '';
+        member.membershipDueId = rx?.id || '';
+        if (!sessionIsCurrent(generation)) throw new Error('Session changed');
         tx.set(memberRef, recordData(member));
         if (payment) tx.set(doc(db, 'payments', payment.id), recordData(payment));
         if (rx) tx.set(doc(db, 'receivables', rx.id), recordData(rx));
         return { member, payment, rx };
       });
+      if (!sessionIsCurrent(generation)) return;
       upsertLocal(S.members, result.member);
       if (result.payment) upsertLocal(S.payments, result.payment);
       if (result.rx) upsertLocal(S.receivables, result.rx);
@@ -2306,8 +2349,10 @@ async function saveMember() {
   } catch(e) {
     toast('Error saving member: ' + e.message, 'error');
   } finally {
-    _financialWriteInProgress = false;
-    showLoader(false);
+    if (sessionIsCurrent(generation)) {
+      _financialWriteInProgress = false;
+      showLoader(false);
+    }
   }
 }
 
@@ -2336,26 +2381,26 @@ function openProfile(memberId) {
   const pays = S.payments.filter(p => p.memberId === memberId);
   document.getElementById('profileBody').innerHTML = `
     <div class="profile-hdr">
-      <div class="profile-avatar">${m.photo?`<img src="${m.photo}" alt="">`: '👤'}</div>
+      <div class="profile-avatar">${m.photo?`<img src="${escapeHTML(m.photo)}" alt="">`: '👤'}</div>
       <div style="flex:1">
-        <div class="profile-name">${m.name}</div>
-        <div class="profile-id">${m.id}</div>
+        <div class="profile-name">${escapeHTML(m.name)}</div>
+        <div class="profile-id">${escapeHTML(m.id)}</div>
         <div>${statusBadge(st)}</div>
       </div>
       <div style="display:flex;gap:8px;flex-wrap:wrap">
-        <button class="btn btn-whatsapp btn-sm" onclick="sendWA_expiry('${m.id}')">💬 WhatsApp</button>
-        <button class="btn btn-primary btn-sm" onclick="closeModal('profileModal');openRenewalModal('${m.id}')">🔄 Renew</button>
-        <button class="btn btn-secondary btn-sm" onclick="closeModal('profileModal');openMemberModal('${m.id}')">✏️ Edit</button>
+        <button class="btn btn-whatsapp btn-sm" onclick="sendWA_expiry('${actionId(m.id)}')">💬 WhatsApp</button>
+        <button class="btn btn-primary btn-sm" onclick="closeModal('profileModal');openRenewalModal('${actionId(m.id)}')">🔄 Renew</button>
+        <button class="btn btn-secondary btn-sm" onclick="closeModal('profileModal');openMemberModal('${actionId(m.id)}')">✏️ Edit</button>
       </div>
     </div>
     <div class="profile-details">
-      <div class="detail-item"><label>Phone</label><span>${m.phone}</span></div>
-      <div class="detail-item"><label>Email</label><span>${m.email||'—'}</span></div>
+      <div class="detail-item"><label>Phone</label><span>${escapeHTML(m.phone)}</span></div>
+      <div class="detail-item"><label>Email</label><span>${escapeHTML(m.email||'—')}</span></div>
       <div class="detail-item"><label>Date of Birth</label><span>${fmtDate(m.dob)}</span></div>
-      <div class="detail-item"><label>Gender</label><span>${m.gender||'—'}</span></div>
-      <div class="detail-item"><label>Address</label><span>${m.address||'—'}</span></div>
-      <div class="detail-item"><label>Emergency Contact</label><span>${m.emergency||'—'}</span></div>
-      <div class="detail-item"><label>Plan</label><span>${m.planName||'—'}</span></div>
+      <div class="detail-item"><label>Gender</label><span>${escapeHTML(m.gender||'—')}</span></div>
+      <div class="detail-item"><label>Address</label><span>${escapeHTML(m.address||'—')}</span></div>
+      <div class="detail-item"><label>Emergency Contact</label><span>${escapeHTML(m.emergency||'—')}</span></div>
+      <div class="detail-item"><label>Plan</label><span>${escapeHTML(m.planName||'—')}</span></div>
       <div class="detail-item"><label>Join Date</label><span>${fmtDate(m.joinDate)}</span></div>
       <div class="detail-item"><label>Expiry Date</label><span style="${st==='Expired'?'color:var(--danger)':st==='Expiring'?'color:var(--warning)':''}">${fmtDate(m.expiryDate)}</span></div>
       <div class="detail-item"><label>Member Since</label><span>${fmtDate(m.createdAt)}</span></div>
@@ -2370,12 +2415,12 @@ function openProfile(memberId) {
           <thead><tr><th>Receipt No</th><th>Date</th><th>Plan</th><th>Amount</th><th>Mode</th><th>Note</th></tr></thead>
           <tbody>${[...pays].reverse().map(p =>
             `<tr>
-              <td><span style="font-family:monospace;font-size:12px;color:var(--text2)">${p.receiptNo}</span></td>
+              <td><span style="font-family:monospace;font-size:12px;color:var(--text2)">${escapeHTML(p.receiptNo)}</span></td>
               <td class="td-muted">${fmtDate(p.date)}</td>
-              <td class="td-muted">${p.planName||'—'}</td>
+              <td class="td-muted">${escapeHTML(p.planName||'—')}</td>
               <td style="color:var(--success);font-weight:700">${fmtMoney(p.amount)}</td>
-              <td class="td-muted">${p.mode}</td>
-              <td class="td-muted">${p.note||'—'}</td>
+              <td class="td-muted">${escapeHTML(p.mode)}</td>
+              <td class="td-muted">${escapeHTML(p.note||'—')}</td>
             </tr>`
           ).join('')}</tbody>
         </table></div>`
@@ -2389,23 +2434,23 @@ function openProfile(memberId) {
 function renderPlans() {
   const grid = document.getElementById('plansGrid');
   if (!S.plans.length) {
-    grid.innerHTML = `<div class="empty-state" style="grid-column:1/-1"><div class="empty-icon">💳</div><div class="empty-title">No Plans</div><button class="btn btn-primary" onclick="openPlanModal()">➕ Add Plan</button></div>`;
+    grid.innerHTML = `<div class="empty-state" style="grid-column:1/-1"><div class="empty-icon">💳</div><div class="empty-title">No Plans</div>${hasAccess('admin') ? '<button class="btn btn-primary" onclick="openPlanModal()">➕ Add Plan</button>' : ''}</div>`;
     return;
   }
   grid.innerHTML = S.plans.map(p => {
     const cnt = S.members.filter(m => m.planId === p.id).length;
     return `
       <div class="plan-card">
-        <div class="plan-badge">${p.days}d</div>
-        <div class="plan-name">${p.name}</div>
-        <div class="plan-duration">${p.days} days duration</div>
+        <div class="plan-badge">${escapeHTML(p.days)}d</div>
+        <div class="plan-name">${escapeHTML(p.name)}</div>
+        <div class="plan-duration">${escapeHTML(p.days)} days duration</div>
         <div class="plan-price">${fmtMoney(p.price)}</div>
         <div class="plan-price-label">per membership</div>
-        ${p.desc?`<div class="plan-desc">${p.desc}</div>`:''}
+        ${p.desc?`<div class="plan-desc">${escapeHTML(p.desc)}</div>`:''}
         <div class="plan-members">👥 ${cnt} member${cnt!==1?'s':''} on this plan</div>
         <div class="plan-actions">
-          ${currentUserRole === 'admin' ? `<button class="btn btn-secondary btn-sm" onclick="openPlanModal('${p.id}')">✏️ Edit</button>` : ''}
-          ${currentUserRole === 'admin' ? `<button class="btn btn-danger btn-sm" onclick="deletePlan('${p.id}')">🗑️ Delete</button>` : ''}
+          ${currentUserRole === 'admin' ? `<button class="btn btn-secondary btn-sm" onclick="openPlanModal('${actionId(p.id)}')">✏️ Edit</button>` : ''}
+          ${currentUserRole === 'admin' ? `<button class="btn btn-danger btn-sm" onclick="deletePlan('${actionId(p.id)}')">🗑️ Delete</button>` : ''}
         </div>
       </div>`;
   }).join('');
@@ -2498,48 +2543,51 @@ function renderPayments() {
     return matchQ && matchM && matchF && matchT;
   });
 
-  // Daily summary
-  const today = todayStr();
-  const todayPays = S.payments.filter(p => p.date===today);
-  const dTotal = todayPays.reduce((s,p)=>s+Number(p.amount||0),0);
-  const dCash  = todayPays.filter(p=>p.mode==='Cash').reduce((s,p)=>s+Number(p.amount||0),0);
-  const dUPI   = todayPays.filter(p=>p.mode==='UPI').reduce((s,p)=>s+Number(p.amount||0),0);
-  const dCard  = todayPays.filter(p=>p.mode==='Card').reduce((s,p)=>s+Number(p.amount||0),0);
+  if (hasAccess('admin')) {
+    // Daily summary
+    const today = todayStr();
+    const todayPays = S.payments.filter(p => p.date===today);
+    const dTotal = todayPays.reduce((s,p)=>s+Number(p.amount||0),0);
+    const dCash  = todayPays.filter(p=>p.mode==='Cash').reduce((s,p)=>s+Number(p.amount||0),0);
+    const dUPI   = todayPays.filter(p=>p.mode==='UPI').reduce((s,p)=>s+Number(p.amount||0),0);
+    const dCard  = todayPays.filter(p=>p.mode==='Card').reduce((s,p)=>s+Number(p.amount||0),0);
 
-  document.getElementById('dailySummary').innerHTML = `
-    <div style="font-size:11px;font-weight:700;color:var(--text2);letter-spacing:1px;white-space:nowrap">TODAY'S COLLECTION</div>
-    <div class="daily-summary-item"><div class="daily-summary-num">${fmtMoney(dTotal)}</div><div class="daily-summary-label">Total</div></div>
-    <div class="daily-summary-item"><div class="daily-summary-num">${fmtMoney(dCash)}</div><div class="daily-summary-label">Cash</div></div>
-    <div class="daily-summary-item"><div class="daily-summary-num">${fmtMoney(dUPI)}</div><div class="daily-summary-label">UPI</div></div>
-    <div class="daily-summary-item"><div class="daily-summary-num">${fmtMoney(dCard)}</div><div class="daily-summary-label">Card</div></div>
-    <div class="daily-summary-item"><div class="daily-summary-num">${todayPays.length}</div><div class="daily-summary-label">Transactions</div></div>`;
+    document.getElementById('dailySummary').innerHTML = `
+      <div style="font-size:11px;font-weight:700;color:var(--text2);letter-spacing:1px;white-space:nowrap">TODAY'S COLLECTION</div>
+      <div class="daily-summary-item"><div class="daily-summary-num">${fmtMoney(dTotal)}</div><div class="daily-summary-label">Total</div></div>
+      <div class="daily-summary-item"><div class="daily-summary-num">${fmtMoney(dCash)}</div><div class="daily-summary-label">Cash</div></div>
+      <div class="daily-summary-item"><div class="daily-summary-num">${fmtMoney(dUPI)}</div><div class="daily-summary-label">UPI</div></div>
+      <div class="daily-summary-item"><div class="daily-summary-num">${fmtMoney(dCard)}</div><div class="daily-summary-label">Card</div></div>
+      <div class="daily-summary-item"><div class="daily-summary-num">${todayPays.length}</div><div class="daily-summary-label">Transactions</div></div>`;
+  }
 
   const wrap = document.getElementById('paymentsTable');
   if (!list.length) {
     wrap.innerHTML = `<div class="empty-state"><div class="empty-icon">💰</div><div class="empty-title">No Payments Found</div><button class="btn btn-primary" onclick="openPaymentModal()">➕ Record Payment</button></div>`;
+    renderReceivables();
     return;
   }
 
   const modeBadge = m => {
     const mp = { Cash:'badge-green', UPI:'badge-blue', Card:'badge-purple' };
-    return `<span class="badge ${mp[m]||'badge-gray'}">${m}</span>`;
+    return `<span class="badge ${mp[m]||'badge-gray'}">${escapeHTML(m)}</span>`;
   };
 
   wrap.innerHTML = `
     <table>
       <thead><tr><th>Receipt No</th><th>Date</th><th>Member</th><th>Amount</th><th>Mode</th><th>Plan</th><th>Note</th><th>Actions</th></tr></thead>
       <tbody>${list.map(p=>`<tr>
-        <td><span style="font-family:monospace;font-size:12px;color:var(--text2)">${p.receiptNo}</span></td>
+        <td><span style="font-family:monospace;font-size:12px;color:var(--text2)">${escapeHTML(p.receiptNo)}</span></td>
         <td class="td-muted">${fmtDate(p.date)}</td>
-        <td><strong>${p.memberName}</strong></td>
+        <td><strong>${escapeHTML(p.memberName)}</strong></td>
         <td style="color:var(--success);font-weight:700">${fmtMoney(p.amount)}</td>
         <td>${modeBadge(p.mode)}</td>
-        <td class="td-muted">${p.planName||'—'}</td>
-        <td class="td-muted" style="max-width:120px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${p.note||'—'}</td>
+        <td class="td-muted">${escapeHTML(p.planName||'—')}</td>
+        <td class="td-muted" style="max-width:120px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${escapeHTML(p.note||'—')}</td>
         <td><div class="actions-group">
-          <button class="btn btn-icon btn-sm" title="Invoice" onclick="openInvoiceModal('${p.id}')">🧾</button>
-          <button class="btn btn-whatsapp btn-sm" title="Send Receipt via WhatsApp" onclick="sendWA_receipt('${p.id}')">💬</button>
-          ${currentUserRole === 'admin' ? `<button class="btn btn-icon btn-sm" title="Delete" onclick="deletePayment('${p.id}')" style="color:var(--danger)">🗑️</button>` : ''}
+          <button class="btn btn-icon btn-sm" title="Invoice" onclick="openInvoiceModal('${actionId(p.id)}')">🧾</button>
+          <button class="btn btn-whatsapp btn-sm" title="Send Receipt via WhatsApp" onclick="sendWA_receipt('${actionId(p.id)}')">💬</button>
+          ${currentUserRole === 'admin' ? `<button class="btn btn-icon btn-sm" title="Delete" onclick="deletePayment('${actionId(p.id)}')" style="color:var(--danger)">🗑️</button>` : ''}
         </div></td>
       </tr>`).join('')}</tbody>
     </table>`;
@@ -2548,9 +2596,9 @@ function renderPayments() {
 
 function openPaymentModal(prefillMemberId) {
   document.getElementById('payMember').innerHTML = '<option value="">Select member</option>' +
-    S.members.map(m=>`<option value="${m.id}">${m.name} (${m.id})</option>`).join('');
+    S.members.map(m=>`<option value="${escapeHTML(m.id)}">${escapeHTML(m.name)} (${escapeHTML(m.id)})</option>`).join('');
   document.getElementById('payPlan').innerHTML = '<option value="">Select plan</option>' +
-    S.plans.map(p=>`<option value="${p.id}">${p.name} — ${fmtMoney(p.price)}</option>`).join('');
+    S.plans.map(p=>`<option value="${escapeHTML(p.id)}">${escapeHTML(p.name)} — ${fmtMoney(p.price)}</option>`).join('');
   document.getElementById('payAmt').value = '';
   document.getElementById('payMode').value = 'Cash';
   document.getElementById('payDate').value = todayStr();
@@ -2585,6 +2633,8 @@ function updatePayDue() {
 }
 
 async function savePayment() {
+  if (!hasAccess('desk')) return;
+  const generation = authGeneration;
   if (_financialWriteInProgress) return;
   const memberId = document.getElementById('payMember').value;
   const planId = document.getElementById('payPlan').value;
@@ -2604,6 +2654,7 @@ async function savePayment() {
     const firstNo = nextReceiptNo();
     const rxId = uid('rx');
     const result = await runTransaction(db, async tx => {
+      if (!sessionIsCurrent(generation)) throw new Error('Session changed');
       const memberRef = doc(db, 'members', memberId);
       const memberSnap = await tx.get(memberRef);
       if (!memberSnap.exists()) throw new Error('Member no longer exists');
@@ -2614,14 +2665,17 @@ async function savePayment() {
       const receipt = await readAvailableReceipt(tx, firstNo);
       const payment = { ...receipt, memberId, memberName: member.name,
         ...sale, mode, planId, planName: livePlan.name, date, expiryDate, note };
-      const updates = { planId, planName: livePlan.name, expiryDate };
+      const updates = { planId, planName: livePlan.name, expiryDate,
+        membershipPaymentId: payment.id, membershipDueId: sale.dueAtSale > 0 ? rxId : '' };
       const rx = sale.dueAtSale > 0
         ? saleReceivable(rxId, member, livePlan, payment, sale.dueAtSale, date) : null;
+      if (!sessionIsCurrent(generation)) throw new Error('Session changed');
       tx.set(doc(db, 'payments', payment.id), recordData(payment));
       tx.update(memberRef, updates);
       if (rx) tx.set(doc(db, 'receivables', rx.id), recordData(rx));
       return { member: { ...member, ...updates }, payment, rx };
     });
+    if (!sessionIsCurrent(generation)) return;
     upsertLocal(S.members, result.member);
     upsertLocal(S.payments, result.payment);
     if (result.rx) upsertLocal(S.receivables, result.rx);
@@ -2632,8 +2686,10 @@ async function savePayment() {
   } catch(e) {
     toast('Error saving payment: ' + e.message, 'error');
   } finally {
-    _financialWriteInProgress = false;
-    showLoader(false);
+    if (sessionIsCurrent(generation)) {
+      _financialWriteInProgress = false;
+      showLoader(false);
+    }
   }
 }
 
@@ -2779,7 +2835,7 @@ function _setTable(headers, rows, emptyMsg) {
     const cells = r.map(function(c, i) {
       const style = (i === lastIdx && typeof c === 'number')
         ? ' style="text-align:right;font-weight:700;color:var(--success)"' : '';
-      return '<td' + style + '>' + (c !== undefined && c !== null ? c : '—') + '</td>';
+      return '<td' + style + '>' + escapeHTML(c ?? '—') + '</td>';
     }).join('');
     return '<tr>' + cells + '</tr>';
   }).join('');
@@ -3041,15 +3097,15 @@ function renderDuesPage() {
       </tr></thead>
       <tbody>${sorted.map(r => `<tr>
         <td class="td-muted">${fmtDate(r.createdAt)}</td>
-        <td><strong>${r.memberName}</strong></td>
-        <td class="td-muted">${r.phone}</td>
-        <td class="td-muted" style="max-width:200px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${r.description}</td>
+        <td><strong>${escapeHTML(r.memberName)}</strong></td>
+        <td class="td-muted">${escapeHTML(r.phone)}</td>
+        <td class="td-muted" style="max-width:200px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${escapeHTML(r.description)}</td>
         <td style="text-align:right;color:var(--warning);font-weight:700;font-size:14px">${fmtMoney(r.amount)}</td>
         <td><div class="actions-group">
-          ${canCollect ? `<button class="btn btn-success btn-sm" onclick="openCollectModal('${r.id}')">&#128176; Collect</button>` : '<span class="badge badge-gray" style="font-size:11px">View only</span>'}
-          ${r.relatedPayId ? `<button class="btn btn-icon btn-sm" title="View Invoice" onclick="openInvoiceModal('${r.relatedPayId}')">&#129534;</button>` : ''}
-          <button class="btn btn-whatsapp btn-sm" onclick="sendWA_due('${r.id}')">&#128172; Remind</button>
-          ${canCollect ? `<button class="btn btn-icon btn-sm" onclick="deleteReceivable('${r.id}')" style="color:var(--danger)">&#128465;</button>` : ''}
+          ${canCollect ? `<button class="btn btn-success btn-sm" onclick="openCollectModal('${actionId(r.id)}')">&#128176; Collect</button>` : '<span class="badge badge-gray" style="font-size:11px">View only</span>'}
+          ${r.relatedPayId ? `<button class="btn btn-icon btn-sm" title="View Invoice" onclick="openInvoiceModal('${actionId(r.relatedPayId)}')">&#129534;</button>` : ''}
+          <button class="btn btn-whatsapp btn-sm" onclick="sendWA_due('${actionId(r.id)}')">&#128172; Remind</button>
+          ${hasAccess('admin') ? `<button class="btn btn-icon btn-sm" onclick="deleteReceivable('${actionId(r.id)}')" style="color:var(--danger)">&#128465;</button>` : ''}
         </div></td>
       </tr>`).join('')}
       </tbody>
@@ -3077,15 +3133,15 @@ function renderReceivables() {
       <thead><tr><th>Date</th><th>Member</th><th>Phone</th><th>Description</th><th>Amount Due</th><th>Actions</th></tr></thead>
       <tbody>${pending.map(r=>`<tr>
         <td class="td-muted">${fmtDate(r.createdAt)}</td>
-        <td><strong>${r.memberName}</strong></td>
-        <td class="td-muted">${r.phone}</td>
-        <td class="td-muted">${r.description}</td>
+        <td><strong>${escapeHTML(r.memberName)}</strong></td>
+        <td class="td-muted">${escapeHTML(r.phone)}</td>
+        <td class="td-muted">${escapeHTML(r.description)}</td>
         <td class="pending-due-amt">${fmtMoney(r.amount)}</td>
         <td><div class="actions-group">
-          <button class="btn btn-success btn-sm" onclick="openCollectModal('${r.id}')">💰 Collect</button>
-          ${r.relatedPayId ? `<button class="btn btn-icon btn-sm" title="View Invoice" onclick="openInvoiceModal('${r.relatedPayId}')">🧾</button>` : ''}
-          <button class="btn btn-whatsapp btn-sm" onclick="sendWA_due('${r.id}')">💬</button>
-          <button class="btn btn-icon btn-sm" onclick="deleteReceivable('${r.id}')" style="color:var(--danger)">🗑️</button>
+          <button class="btn btn-success btn-sm" onclick="openCollectModal('${actionId(r.id)}')">💰 Collect</button>
+          ${r.relatedPayId ? `<button class="btn btn-icon btn-sm" title="View Invoice" onclick="openInvoiceModal('${actionId(r.relatedPayId)}')">🧾</button>` : ''}
+          <button class="btn btn-whatsapp btn-sm" onclick="sendWA_due('${actionId(r.id)}')">💬</button>
+          ${hasAccess('admin') ? `<button class="btn btn-icon btn-sm" onclick="deleteReceivable('${actionId(r.id)}')" style="color:var(--danger)">🗑️</button>` : ''}
         </div></td>
       </tr>`).join('')}</tbody>
     </table>`;
@@ -3107,6 +3163,8 @@ function openCollectModal(rxId) {
 }
 
 async function saveCollect() {
+  if (!hasAccess('desk')) return;
+  const generation = authGeneration;
   if (_financialWriteInProgress) return;
   const rxId = _collectRxId;
   if (!rxId) return;
@@ -3121,6 +3179,7 @@ async function saveCollect() {
     const note = document.getElementById('collectNote').value.trim();
     const firstNo = nextReceiptNo();
     const result = await runTransaction(db, async tx => {
+      if (!sessionIsCurrent(generation)) throw new Error('Session changed');
       const rxRef = doc(db, 'receivables', rxId);
       const snapshot = await tx.get(rxRef);
       if (!snapshot.exists()) throw new Error('Due no longer exists');
@@ -3137,21 +3196,26 @@ async function saveCollect() {
       const updates = remaining === 0
         ? { amount: 0, status: 'collected', collectedAt: todayStr() }
         : { amount: remaining };
+      if (!sessionIsCurrent(generation)) throw new Error('Session changed');
       tx.set(doc(db, 'payments', payment.id), recordData(payment));
+      updates.lastCollectionId = payment.id;
       tx.update(rxRef, updates);
       return { payment, rx: { ...rx, ...updates } };
     });
+    if (!sessionIsCurrent(generation)) return;
     upsertLocal(S.payments, result.payment);
     upsertLocal(S.receivables, result.rx);
     if (result.rx.amount === 0) toast('Due fully collected! Receipt ' + result.payment.receiptNo, 'success');
     else toast('Collected ' + fmtMoney(result.payment.amount) + '. Remaining due: ' + fmtMoney(result.rx.amount), 'info');
     closeModal('collectModal');
-    renderPage('payments');
+    renderPage(document.getElementById('duesPage').classList.contains('active') ? 'dues' : 'payments');
   } catch(e) {
     toast('Error: ' + e.message, 'error');
   } finally {
-    _financialWriteInProgress = false;
-    showLoader(false);
+    if (sessionIsCurrent(generation)) {
+      _financialWriteInProgress = false;
+      showLoader(false);
+    }
   }
 }
 
@@ -3198,21 +3262,21 @@ function renderEnquiries() {
         const overdue = e.followUpDate && e.followUpDate < today && e.status!=='Converted' && e.status!=='Lost';
         return `<tr>
           <td class="td-muted">${fmtDate(e.date)}</td>
-          <td><strong>${e.name}</strong></td>
-          <td class="td-muted">${e.phone}</td>
-          <td class="td-muted">${e.interestedPlan||'—'}</td>
-          <td class="td-muted">${e.source}</td>
+          <td><strong>${escapeHTML(e.name)}</strong></td>
+          <td class="td-muted">${escapeHTML(e.phone)}</td>
+          <td class="td-muted">${escapeHTML(e.interestedPlan||'—')}</td>
+          <td class="td-muted">${escapeHTML(e.source)}</td>
           <td style="display:flex;align-items:center;gap:6px;padding-top:14px">
             ${enqBadge(e.status)}
-            <select class="status-select" onchange="updateEnqStatus('${e.id}',this.value)">
+            <select class="status-select" onchange="updateEnqStatus('${actionId(e.id)}',this.value)">
               ${['New','Contacted','Interested','Converted','Lost'].map(s=>`<option value="${s}" ${e.status===s?'selected':''}>${s}</option>`).join('')}
             </select>
           </td>
           <td class="${overdue?'overdue':'td-muted'}">${e.followUpDate?fmtDate(e.followUpDate):'—'}${overdue?' ⚠️':''}</td>
           <td><div class="actions-group">
-            <button class="btn btn-icon btn-sm" title="Edit" onclick="openEnquiryModal('${e.id}')">✏️</button>
-            <button class="btn btn-whatsapp btn-sm" title="WhatsApp" onclick="sendWA_enquiry('${e.id}')">💬</button>
-            <button class="btn btn-icon btn-sm" title="Delete" onclick="deleteEnquiry('${e.id}')" style="color:var(--danger)">🗑️</button>
+            <button class="btn btn-icon btn-sm" title="Edit" onclick="openEnquiryModal('${actionId(e.id)}')">✏️</button>
+            <button class="btn btn-whatsapp btn-sm" title="WhatsApp" onclick="sendWA_enquiry('${actionId(e.id)}')">💬</button>
+            ${hasAccess('admin') ? `<button class="btn btn-icon btn-sm" title="Delete" onclick="deleteEnquiry('${actionId(e.id)}')" style="color:var(--danger)">🗑️</button>` : ''}
           </div></td>
         </tr>`;
       }).join('')}</tbody>
@@ -3223,7 +3287,7 @@ function openEnquiryModal(enqId) {
   S.editEnqId = enqId || null;
   document.getElementById('enquiryModalTitle').textContent = enqId ? 'Edit Enquiry' : 'Add Enquiry';
   document.getElementById('eqPlan').innerHTML = '<option value="">Select plan</option>' +
-    S.plans.map(p=>`<option value="${p.name}">${p.name}</option>`).join('');
+    S.plans.map(p=>`<option value="${escapeHTML(p.name)}">${escapeHTML(p.name)}</option>`).join('');
 
   if (enqId) {
     const e = S.enquiries.find(x=>x.id===enqId);
@@ -3324,16 +3388,16 @@ function renderStaff() {
   const rc = { Admin:'role-admin', Receptionist:'role-receptionist', Trainer:'role-trainer' };
   grid.innerHTML = S.staff.map(s=>`
     <div class="staff-card">
-      <div class="staff-avatar">${s.photo?`<img src="${s.photo}" alt="">`:'👤'}</div>
-      <div class="staff-name">${s.name}</div>
-      <span class="staff-role ${rc[s.role]||''}">${s.role}</span>
+      <div class="staff-avatar">${s.photo?`<img src="${escapeHTML(s.photo)}" alt="">`:'👤'}</div>
+      <div class="staff-name">${escapeHTML(s.name)}</div>
+      <span class="staff-role ${rc[s.role]||''}">${escapeHTML(s.role)}</span>
       <div class="staff-info">
-        📞 ${s.phone}${s.email?`<br>📧 ${s.email}`:''}<br>
+        📞 ${escapeHTML(s.phone)}${s.email?`<br>📧 ${escapeHTML(s.email)}`:''}<br>
         📅 Joined ${fmtDate(s.joinDate)}${s.salary?`<br>💰 ${fmtMoney(s.salary)}/month`:''}
       </div>
       <div class="staff-actions">
-        <button class="btn btn-secondary btn-sm" onclick="openStaffModal('${s.id}')">✏️ Edit</button>
-        <button class="btn btn-danger btn-sm" onclick="deleteStaff('${s.id}')">🗑️ Delete</button>
+        <button class="btn btn-secondary btn-sm" onclick="openStaffModal('${actionId(s.id)}')">✏️ Edit</button>
+        <button class="btn btn-danger btn-sm" onclick="deleteStaff('${actionId(s.id)}')">🗑️ Delete</button>
       </div>
     </div>`).join('');
 }
@@ -3354,7 +3418,7 @@ function openStaffModal(staffId) {
     document.getElementById('sfSalary').value = s.salary||'';
     document.getElementById('sfJoinDate').value = s.joinDate||'';
     document.getElementById('sfPhotoPreview').innerHTML = s.photo
-      ? `<img src="${s.photo}" style="width:72px;height:72px;border-radius:50%;object-fit:cover;border:2px solid var(--border)">` : '';
+      ? `<img src="${escapeHTML(s.photo)}" style="width:72px;height:72px;border-radius:50%;object-fit:cover;border:2px solid var(--border)">` : '';
   } else {
     ['sfName','sfPhone','sfEmail','sfSalary'].forEach(id=>document.getElementById(id).value='');
     document.getElementById('sfRole').value = 'Trainer';
@@ -3540,17 +3604,17 @@ function buildInvoiceHTML(p, m, gs, gymName, amtDue) {
   const stampText  = isPaid ? 'PAID &#10003;' : 'PARTIAL';
 
   // ── Pre-built string fragments (no nested template literals) ─
-  const addrHtml  = gs.address  ? '<div style="font-size:10px;color:rgba(255,255,255,0.38);line-height:1.7;margin-bottom:3px">'  + gs.address + '</div>' : '';
-  const phoneLeft = gs.phone    ? '<div style="font-size:10px;color:rgba(255,255,255,0.38);margin-bottom:20px">&#9990; '         + gs.phone   + '</div>' : '<div style="margin-bottom:20px"></div>';
-  const mPhone    = m           ? '<div style="font-size:11px;color:rgba(255,255,255,0.5);margin-bottom:5px">&#9742;&ensp;'      + m.phone    + '</div>' : '';
-  const mEmail    = (m&&m.email)? '<div style="font-size:11px;color:rgba(255,255,255,0.5);margin-bottom:5px">&#9993;&ensp;'      + m.email    + '</div>' : '';
-  const mId       = m           ? '<div style="margin-top:12px;display:inline-block;background:rgba(255,255,255,0.06);border:1px solid rgba(255,255,255,0.1);padding:5px 12px;border-radius:4px;font-size:10px;color:rgba(255,255,255,0.4)">ID &nbsp;<strong style="color:#fff;font-family:monospace">' + m.id + '</strong></div>' : '';
-  const planRow   = p.planName   ? '<div style="font-size:13px;font-weight:700;color:#fff;margin-bottom:10px">'                  + p.planName + '</div>' : '';
+  const addrHtml  = gs.address  ? '<div style="font-size:10px;color:rgba(255,255,255,0.38);line-height:1.7;margin-bottom:3px">'  + escapeHTML(gs.address) + '</div>' : '';
+  const phoneLeft = gs.phone    ? '<div style="font-size:10px;color:rgba(255,255,255,0.38);margin-bottom:20px">&#9990; '         + escapeHTML(gs.phone)   + '</div>' : '<div style="margin-bottom:20px"></div>';
+  const mPhone    = m           ? '<div style="font-size:11px;color:rgba(255,255,255,0.5);margin-bottom:5px">&#9742;&ensp;'      + escapeHTML(m.phone)    + '</div>' : '';
+  const mEmail    = (m&&m.email)? '<div style="font-size:11px;color:rgba(255,255,255,0.5);margin-bottom:5px">&#9993;&ensp;'      + escapeHTML(m.email)    + '</div>' : '';
+  const mId       = m           ? '<div style="margin-top:12px;display:inline-block;background:rgba(255,255,255,0.06);border:1px solid rgba(255,255,255,0.1);padding:5px 12px;border-radius:4px;font-size:10px;color:rgba(255,255,255,0.4)">ID &nbsp;<strong style="color:#fff;font-family:monospace">' + escapeHTML(m.id) + '</strong></div>' : '';
+  const planRow   = p.planName   ? '<div style="font-size:13px;font-weight:700;color:#fff;margin-bottom:10px">'                  + escapeHTML(p.planName) + '</div>' : '';
   const fromRow   = p.date       ? '<div style="display:flex;justify-content:space-between;margin-bottom:6px"><span style="font-size:10px;color:rgba(255,255,255,0.35)">From</span><span style="font-size:10px;font-weight:600;color:rgba(255,255,255,0.75)">'    + fmtDate(p.date)       + '</span></div>' : '';
   const tillRow   = p.expiryDate ? '<div style="display:flex;justify-content:space-between;margin-bottom:6px"><span style="font-size:10px;color:rgba(255,255,255,0.35)">Valid Till</span><span style="font-size:10px;font-weight:700;color:#4ade80">'             + fmtDate(p.expiryDate) + '</span></div>' : '';
-  const noteHtml  = p.note       ? '<div style="font-size:11px;color:#999;margin-top:4px">'                                      + p.note     + '</div>' : '';
+  const noteHtml  = p.note       ? '<div style="font-size:11px;color:#999;margin-top:4px">'                                      + escapeHTML(p.note)     + '</div>' : '';
   const dateRange = p.expiryDate ? '<div style="font-size:10px;color:#ccc;margin-top:3px">' + fmtDate(p.date) + ' &mdash; ' + fmtDate(p.expiryDate) + '</div>' : '';
-  const sigHtml   = gs.signature ? '<div style="font-size:13px;font-style:italic;color:#333;padding-top:10px">'                 + gs.signature + '</div>' : '';
+  const sigHtml   = gs.signature ? '<div style="font-size:13px;font-style:italic;color:#333;padding-top:10px">'                 + escapeHTML(gs.signature) + '</div>' : '';
   const dueBlock  = due > 0
     ? '<div style="display:flex;justify-content:space-between;align-items:center;padding:12px 18px;background:#fff8f0;border-radius:6px;margin-bottom:8px;border:1px solid rgba(234,88,12,0.2)"><div><div style="font-size:10px;font-weight:700;color:#ea580c;letter-spacing:1px">BALANCE DUE</div><div style="font-size:10px;color:#fed7aa;margin-top:2px">Pending collection</div></div><div style="font-size:22px;font-weight:900;color:#ea580c">' + INR(due) + '</div></div>'
     : '';
@@ -3568,14 +3632,14 @@ function buildInvoiceHTML(p, m, gs, gymName, amtDue) {
           <img src="IMG_9931.PNG" alt="MuscleLab" style="width:180px;height:auto;display:block">
         </div>
 
-        <div style="font-size:20px;font-weight:900;color:#ffffff;letter-spacing:-0.5px;line-height:1.15;margin-bottom:6px">${gymName}</div>
+        <div style="font-size:20px;font-weight:900;color:#ffffff;letter-spacing:-0.5px;line-height:1.15;margin-bottom:6px">${escapeHTML(gymName)}</div>
         ${addrHtml}${phoneLeft}
 
         <div style="height:1px;background:rgba(255,255,255,0.08);margin-bottom:24px"></div>
 
         <!-- Bill To -->
         <div style="font-size:8px;font-weight:800;letter-spacing:2.5px;text-transform:uppercase;color:#E31E24;margin-bottom:14px">Bill To</div>
-        <div style="font-size:17px;font-weight:800;color:#ffffff;line-height:1.25;margin-bottom:12px">${m ? m.name : p.memberName}</div>
+        <div style="font-size:17px;font-weight:800;color:#ffffff;line-height:1.25;margin-bottom:12px">${escapeHTML(m ? m.name : p.memberName)}</div>
         ${mPhone}${mEmail}${mId}
 
         <!-- Membership validity -->
@@ -3585,7 +3649,7 @@ function buildInvoiceHTML(p, m, gs, gymName, amtDue) {
           ${planRow}${fromRow}${tillRow}
           <div style="display:flex;justify-content:space-between">
             <span style="font-size:10px;color:rgba(255,255,255,0.35)">Mode</span>
-            <span style="font-size:10px;font-weight:600;color:rgba(255,255,255,0.75)">${p.mode}</span>
+            <span style="font-size:10px;font-weight:600;color:rgba(255,255,255,0.75)">${escapeHTML(p.mode)}</span>
           </div>
         </div>
 
@@ -3606,7 +3670,7 @@ function buildInvoiceHTML(p, m, gs, gymName, amtDue) {
           <div style="margin-top:18px;display:flex;gap:32px">
             <div>
               <div style="font-size:9px;font-weight:700;letter-spacing:1.5px;color:#bbb;text-transform:uppercase;margin-bottom:4px">Receipt No.</div>
-              <div style="font-size:14px;font-weight:800;color:#0a0a0a;font-family:monospace">${p.receiptNo}</div>
+              <div style="font-size:14px;font-weight:800;color:#0a0a0a;font-family:monospace">${escapeHTML(p.receiptNo)}</div>
             </div>
             <div>
               <div style="font-size:9px;font-weight:700;letter-spacing:1.5px;color:#bbb;text-transform:uppercase;margin-bottom:4px">Date</div>
@@ -3626,7 +3690,7 @@ function buildInvoiceHTML(p, m, gs, gymName, amtDue) {
           <tbody>
             <tr style="border-bottom:1px solid #f2f2f2">
               <td style="padding:18px 0">
-                <div style="font-size:14px;font-weight:700;color:#0a0a0a">${p.planName || 'Gym Membership'}</div>
+                <div style="font-size:14px;font-weight:700;color:#0a0a0a">${escapeHTML(p.planName || 'Gym Membership')}</div>
                 ${noteHtml}${dateRange}
               </td>
               <td style="padding:18px 0;text-align:right;font-size:15px;font-weight:700;color:#0a0a0a;vertical-align:top">${INR(planAmt)}</td>
@@ -3639,7 +3703,7 @@ function buildInvoiceHTML(p, m, gs, gymName, amtDue) {
           <div style="display:flex;justify-content:space-between;align-items:center;padding:12px 18px;background:#f0fdf4;border-radius:6px;margin-bottom:8px;border:1px solid #bbf7d0">
             <div>
               <div style="font-size:10px;font-weight:700;color:#16a34a;letter-spacing:1px">AMOUNT PAID</div>
-              <div style="font-size:10px;color:#86efac;margin-top:2px">${p.mode}</div>
+              <div style="font-size:10px;color:#86efac;margin-top:2px">${escapeHTML(p.mode)}</div>
             </div>
             <div style="font-size:22px;font-weight:900;color:#16a34a">${INR(paid)}</div>
           </div>
@@ -3654,8 +3718,8 @@ function buildInvoiceHTML(p, m, gs, gymName, amtDue) {
         <div style="display:flex;justify-content:space-between;align-items:flex-end;margin-top:32px;padding-top:20px;border-top:1px solid #f0f0f0">
           <div>
             <div style="font-size:12px;font-weight:700;color:#0a0a0a">Thank you for your membership!</div>
-            <div style="font-size:10px;color:#bbb;margin-top:3px;font-style:italic">${gs.tagline || 'Stay strong. Stay consistent.'}</div>
-            <div style="font-size:9px;color:#ddd;margin-top:8px">Generated by ${gymName} &middot; ${new Date().toLocaleDateString('en-IN')}</div>
+            <div style="font-size:10px;color:#bbb;margin-top:3px;font-style:italic">${escapeHTML(gs.tagline || 'Stay strong. Stay consistent.')}</div>
+            <div style="font-size:9px;color:#ddd;margin-top:8px">Generated by ${escapeHTML(gymName)} &middot; ${new Date().toLocaleDateString('en-IN')}</div>
           </div>
           <div style="text-align:center;min-width:130px">
             <div style="height:38px;border-bottom:1px solid #e0e0e0;margin-bottom:5px">${sigHtml}</div>
@@ -3681,12 +3745,14 @@ function printInvoice() {
 }
 
 async function downloadInvoiceImage() {
+  const generation = authGeneration;
   const el = document.getElementById('invoiceContent');
   if (!el) return;
   if (typeof html2canvas === 'undefined') { toast('Image library not loaded yet, try again','warning'); return; }
   showLoader(true);
   try {
     const canvas = await html2canvas(el, { scale: 2, backgroundColor: '#ffffff', useCORS: true });
+    if (!sessionIsCurrent(generation)) return;
     const link = document.createElement('a');
     const p = S.payments.find(x => x.id === _invoicePayId);
     link.download = `receipt_${p ? p.receiptNo : 'invoice'}.png`;
@@ -3701,6 +3767,7 @@ async function downloadInvoiceImage() {
 }
 
 async function downloadInvoicePDF() {
+  const generation = authGeneration;
   const el = document.getElementById('invoiceContent');
   if (!el) return;
   if (typeof html2canvas === 'undefined' || typeof window.jspdf === 'undefined') {
@@ -3709,6 +3776,7 @@ async function downloadInvoicePDF() {
   showLoader(true);
   try {
     const canvas = await html2canvas(el, { scale: 2, backgroundColor: '#ffffff', useCORS: true });
+    if (!sessionIsCurrent(generation)) return;
     const imgData = canvas.toDataURL('image/png');
     const { jsPDF } = window.jspdf;
     // A4 width 210mm; calculate height proportionally
@@ -3727,6 +3795,7 @@ async function downloadInvoicePDF() {
 }
 
 async function shareInvoiceWA() {
+  const generation = authGeneration;
   if (!_invoicePayId) return;
   const p = S.payments.find(x => x.id === _invoicePayId);
   if (!p) return;
@@ -3762,6 +3831,7 @@ async function shareInvoiceWA() {
     showLoader(true);
     try {
       const canvas = await html2canvas(el, { scale: 2, backgroundColor: '#ffffff', useCORS: true });
+      if (!sessionIsCurrent(generation)) return;
       const link   = document.createElement('a');
       link.href     = canvas.toDataURL('image/png');
       link.download = `receipt_${p.receiptNo}.png`;
@@ -3770,6 +3840,7 @@ async function shareInvoiceWA() {
 
       // Step 2: Open the member's WhatsApp chat directly with pre-filled message
       setTimeout(() => {
+        if (!sessionIsCurrent(generation)) return;
         if (phone) openWA(phone, msg);
         else window.open(`https://wa.me/?text=${encodeURIComponent(msg)}`, '_blank');
       }, 600);
@@ -3781,6 +3852,7 @@ async function shareInvoiceWA() {
     }
   }
 
+  if (!sessionIsCurrent(generation)) return;
   // Fallback (no html2canvas): open WA with text only
   if (phone) openWA(phone, msg);
   else window.open(`https://wa.me/?text=${encodeURIComponent(msg)}`, '_blank');
@@ -3864,6 +3936,7 @@ function renderSettings() {
 }
 
 async function saveGymSettings() {
+  const generation = authGeneration;
   const gs = {
     name:      document.getElementById('settingsGymName').value.trim(),
     phone:     document.getElementById('settingsGymPhone').value.trim(),
@@ -3873,7 +3946,9 @@ async function saveGymSettings() {
   };
   showLoader(true);
   try {
+    if (!hasAccess('admin')) return;
     await setDoc(doc(db, 'settings', 'gym'), gs);
+    if (!sessionIsCurrent(generation)) return;
     Object.assign(S.gymSettings, gs);
     if (gs.phone) localStorage.setItem('mlg_gym_phone', gs.phone);
     if (gs.name)  localStorage.setItem('mlg_gym_name',  gs.name);
@@ -3886,19 +3961,22 @@ async function saveGymSettings() {
 }
 
 async function renderUsersAdmin() {
+  const generation = authGeneration;
   const wrap = document.getElementById('usersListAdmin');
   if (!wrap) return;
   wrap.innerHTML = `<div style="color:var(--text2);font-size:13px;padding:8px 0">Loading users…</div>`;
   try {
-    const snap = await getDocs(collection(db, 'users'));
-    const users = snap.docs.map(d => ({ docId: d.id, ...d.data() }));
+    if (!hasAccess('admin')) return;
+    const snap = await getDocsFromServer(collection(db, 'users'));
+    if (!sessionIsCurrent(generation)) return;
+    const users = snap.docs.map(d => ({ ...d.data(), docId: d.id, enabled: !!verifiedProfile(d, d.id) }));
     if (!users.length) {
       wrap.innerHTML = `<div class="empty-state" style="padding:24px"><div class="empty-icon">👥</div><div>No users found.</div></div>`;
       return;
     }
     const roleTag = r => {
       const cls = { admin:'user-tag-admin', receptionist:'user-tag-receptionist', trainer:'user-tag-trainer' };
-      return `<span class="user-tag ${cls[r]||''}">${r}</span>`;
+      return `<span class="user-tag ${cls[r]||''}">${escapeHTML(r)}</span>`;
     };
     wrap.innerHTML = `
       <div class="table-wrapper">
@@ -3906,142 +3984,130 @@ async function renderUsersAdmin() {
           <thead><tr><th>Name</th><th>Email</th><th>Role</th><th>Status</th><th>Actions</th></tr></thead>
           <tbody>${users.map(u => `
             <tr>
-              <td><strong>${u.name || '—'}</strong></td>
-              <td class="td-muted">${u.email || '—'}</td>
+              <td><strong>${escapeHTML(u.name || '—')}</strong></td>
+              <td class="td-muted">${escapeHTML(u.email || '—')}</td>
               <td>
-                ${u.uid === currentUser?.uid
+                ${u.docId === currentUser?.uid
                   ? roleTag(u.role)
-                  : `<select class="filter-select" style="padding:4px 8px;font-size:12px" onchange="editUserRole('${u.docId}',this.value)">
+                  : `<select class="filter-select" style="padding:4px 8px;font-size:12px" onchange="editUserRole('${actionId(u.docId)}',this.value)">
                       ${['admin','receptionist','trainer'].map(r=>`<option value="${r}" ${u.role===r?'selected':''}>${r}</option>`).join('')}
                     </select>`
                 }
               </td>
-              <td>${u.active === false
+              <td>${!u.enabled
                 ? `<span class="badge badge-red">Revoked</span>`
                 : `<span class="badge badge-green">Active</span>`
               }</td>
-              <td>${u.uid === currentUser?.uid
+              <td>${u.docId === currentUser?.uid
                 ? `<span style="color:var(--text2);font-size:12px">(you)</span>`
-                : u.active === false
-                  ? `<button class="btn btn-success btn-sm" onclick="restoreUserAccess('${u.docId}')">✅ Restore</button>`
-                  : `<button class="btn btn-danger btn-sm" onclick="deleteAppUser('${u.docId}')">🔒 Revoke</button>`
+                : !u.enabled
+                  ? `<button class="btn btn-success btn-sm" onclick="restoreUserAccess('${actionId(u.docId)}')">✅ Restore</button>`
+                  : `<button class="btn btn-danger btn-sm" onclick="deleteAppUser('${actionId(u.docId)}')">🔒 Revoke</button>`
               }</td>
             </tr>`).join('')}
           </tbody>
         </table>
       </div>`;
   } catch(err) {
-    wrap.innerHTML = `<div style="color:var(--danger);font-size:13px">Error: ${err.message}</div>`;
+    wrap.innerHTML = `<div style="color:var(--danger);font-size:13px">Error: ${escapeHTML(err.message)}</div>`;
   }
 }
 
+let creatingUser = false;
 async function createAppUser() {
+  if (!hasAccess('admin') || creatingUser) return;
+  const generation = authGeneration;
   const name  = document.getElementById('newUserName').value.trim();
   const email = document.getElementById('newUserEmail').value.trim();
   const pass  = document.getElementById('newUserPass').value;
   const role  = document.getElementById('newUserRole').value;
+  if (!ROLES.includes(role)) { toast('Select a valid role','error'); return; }
   if (!name)               { toast('Enter full name','error'); return; }
   if (!email)              { toast('Enter email address','error'); return; }
   if (!pass||pass.length<6){ toast('Password must be at least 6 characters','error'); return; }
+  creatingUser = true;
   showLoader(true);
+  let created = false;
   try {
     const cred = await createUserWithEmailAndPassword(authAux, email, pass);
-    await setDoc(doc(db, 'users', cred.user.uid), { uid: cred.user.uid, name, email, role, active: true });
-    await signOut(authAux);
+    created = true;
+    if (!sessionIsCurrent(generation)) return;
+    const uid = cred.user.uid;
+    const ref = doc(db, 'users', uid);
+    await runTransaction(db, async tx => {
+      if ((await tx.get(ref)).exists()) throw new Error('This profile already exists');
+      if (!sessionIsCurrent(generation) || !canManageUser(uid)) throw new Error('Access denied');
+      tx.set(ref, { uid, name, email, role, active: true });
+    });
+    if (!sessionIsCurrent(generation)) return;
     toast(`User "${name}" created as ${role}!`, 'success');
-    document.getElementById('newUserName').value  = '';
+    document.getElementById('newUserName').value = '';
     document.getElementById('newUserEmail').value = '';
-    document.getElementById('newUserPass').value  = '';
-    document.getElementById('newUserRole').value  = 'receptionist';
+    document.getElementById('newUserRole').value = 'receptionist';
     renderUsersAdmin();
-  } catch(err) {
+  } catch (err) {
+    if (!sessionIsCurrent(generation)) return;
     if (err.code === 'auth/email-already-in-use') {
-      try {
-        const snap = await getDocs(collection(db, 'users'));
-        const existing = snap.docs.find(d => d.data().email === email);
-        if (existing) {
-          // Doc exists — just restore/update it
-          await updateDoc(doc(db, 'users', existing.id), { active: true, role, name });
-          toast(`Access restored for "${name}" as ${role}!`, 'success');
-          document.getElementById('newUserName').value  = '';
-          document.getElementById('newUserEmail').value = '';
-          document.getElementById('newUserPass').value  = '';
-          document.getElementById('newUserRole').value  = 'receptionist';
-          renderUsersAdmin();
-          return;
-        }
-        // Doc was hard-deleted (old behaviour) but Auth account still exists.
-        // Try signing in with the password entered to recover the UID and re-link.
-        showLoader(true);
-        try {
-          const relinked = await signInWithEmailAndPassword(authAux, email, pass);
-          await setDoc(doc(db, 'users', relinked.user.uid), { uid: relinked.user.uid, name, email, role, active: true });
-          await signOut(authAux);
-          toast(`Account re-linked for "${name}" as ${role}!`, 'success');
-          document.getElementById('newUserName').value  = '';
-          document.getElementById('newUserEmail').value = '';
-          document.getElementById('newUserPass').value  = '';
-          document.getElementById('newUserRole').value  = 'receptionist';
-          renderUsersAdmin();
-          return;
-        } catch(signInErr) {
-          // Password entered doesn't match existing Auth account
-          toast('This email already has a Firebase account with a different password. Use "Forgot Password?" on the login page to reset it first, then try again.', 'warning');
-        }
-      } catch(e2) {
-        toast('Error: ' + e2.message, 'error');
-      }
-    } else {
-      toast('Error creating user: ' + err.message, 'error');
-    }
+      toast('Email already registered. Use Existing Users to change a role or restore access.', 'warning');
+    } else if (created) {
+      toast('Login created, but the access profile could not be saved. An administrator must verify the account before use.', 'error');
+    } else toast('Error creating user: ' + err.message, 'error');
   } finally {
-    showLoader(false);
-  }
-}
-
-async function deleteAppUser(docId) {
-  if (!docId) return;
-  confirm2('Revoke Access', "Revoke this user's access? They won't be able to log in. You can restore it later.", async () => {
-    showLoader(true);
-    try {
-      await updateDoc(doc(db, 'users', docId), { active: false });
-      toast('Access revoked', 'success');
-      renderUsersAdmin();
-    } catch(err) {
-      toast('Error: ' + err.message, 'error');
-    } finally {
+    try { await signOut(authAux); } catch (_) { console.warn('Secondary sign-out failed'); }
+    creatingUser = false;
+    if (sessionIsCurrent(generation)) {
+      document.getElementById('newUserPass').value = '';
       showLoader(false);
     }
-  }, '🔒');
-}
-
-async function editUserRole(docId, newRole) {
-  showLoader(true);
-  try {
-    await updateDoc(doc(db, 'users', docId), { role: newRole });
-    toast('Role updated to ' + newRole, 'success');
-  } catch(err) {
-    toast('Error updating role: ' + err.message, 'error');
-    renderUsersAdmin(); // re-render to reset dropdown
-  } finally {
-    showLoader(false);
   }
 }
 
-async function restoreUserAccess(docId) {
+function canManageUser(uid) {
+  return hasAccess('admin') && typeof uid === 'string' && !!uid && !uid.includes('/') && uid !== currentUser.uid;
+}
+
+async function updateAccess(uid, changes, message) {
+  if (!canManageUser(uid)) return;
+  const generation = authGeneration;
   showLoader(true);
   try {
-    await updateDoc(doc(db, 'users', docId), { active: true });
-    toast('Access restored', 'success');
-    renderUsersAdmin();
-  } catch(err) {
-    toast('Error: ' + err.message, 'error');
+    const ref = doc(db, 'users', uid);
+    if (changes.role) {
+      await runTransaction(db, async tx => {
+        const target = await tx.get(ref);
+        if (!target.exists() || !sessionIsCurrent(generation)) throw new Error('Account or session changed');
+        // Switching roles must preserve revocation and normalize legacy admin profiles.
+        tx.update(ref, { role: changes.role, active: !!verifiedProfile(target, uid) });
+      });
+    } else {
+      await updateDoc(ref, changes);
+    }
+    if (sessionIsCurrent(generation)) toast(message, 'success');
+  } catch (err) {
+    if (sessionIsCurrent(generation)) toast('Could not change access: ' + err.message, 'error');
   } finally {
-    showLoader(false);
+    if (sessionIsCurrent(generation)) {
+      showLoader(false);
+      renderUsersAdmin();
+    }
   }
 }
 
-// ─────────────────────────────────────────────────────────────────
+function deleteAppUser(uid) {
+  if (!canManageUser(uid)) return;
+  confirm2('Revoke Access', 'Revoke this login and end its active sessions?',
+    () => updateAccess(uid, { active: false }, 'Access revoked'), '🔒');
+}
+
+function editUserRole(uid, role) {
+  if (!ROLES.includes(role)) return;
+  return updateAccess(uid, { role }, 'Role updated to ' + role);
+}
+
+function restoreUserAccess(uid) {
+  return updateAccess(uid, { active: true }, 'Access restored');
+}
+
 // ─────────────────────────────────────────────────────────────────────────────
 //  PERSONAL TRAINING
 // ─────────────────────────────────────────────────────────────────────────────
@@ -4057,14 +4123,16 @@ function renderPersonalTraining() {
     return matchQ && matchF && matchT;
   });
 
-  const thisMonth = (() => { const d = new Date(); return `${d.getFullYear()}-${pad2(d.getMonth()+1)}`; })();
-  const monthTotal   = S.personalTraining.filter(pt => pt.date && pt.date.startsWith(thisMonth)).reduce((s,pt)=>s+Number(pt.amount||0),0);
-  const overallTotal = S.personalTraining.reduce((s,pt)=>s+Number(pt.amount||0),0);
+  if (hasAccess('admin')) {
+    const thisMonth = (() => { const d = new Date(); return `${d.getFullYear()}-${pad2(d.getMonth()+1)}`; })();
+    const monthTotal   = S.personalTraining.filter(pt => pt.date && pt.date.startsWith(thisMonth)).reduce((s,pt)=>s+Number(pt.amount||0),0);
+    const overallTotal = S.personalTraining.reduce((s,pt)=>s+Number(pt.amount||0),0);
 
-  document.getElementById('ptSummary').innerHTML = `
-    <div class="stat-card blue"><span class="stat-icon">🏋️</span><div class="stat-number blue">${fmtMoney(monthTotal)}</div><div class="stat-label">This Month</div></div>
-    <div class="stat-card green"><span class="stat-icon">💰</span><div class="stat-number green">${fmtMoney(overallTotal)}</div><div class="stat-label">Total Revenue</div></div>
-    <div class="stat-card"><span class="stat-icon">📋</span><div class="stat-number">${list.length}</div><div class="stat-label">Sessions (filtered)</div></div>`;
+    document.getElementById('ptSummary').innerHTML = `
+      <div class="stat-card blue"><span class="stat-icon">🏋️</span><div class="stat-number blue">${fmtMoney(monthTotal)}</div><div class="stat-label">This Month</div></div>
+      <div class="stat-card green"><span class="stat-icon">💰</span><div class="stat-number green">${fmtMoney(overallTotal)}</div><div class="stat-label">Total Revenue</div></div>
+      <div class="stat-card"><span class="stat-icon">📋</span><div class="stat-number">${list.length}</div><div class="stat-label">Sessions (filtered)</div></div>`;
+  }
 
   const wrap = document.getElementById('ptTable');
   if (!list.length) {
@@ -4076,12 +4144,15 @@ function renderPersonalTraining() {
       <thead><tr><th>Date</th><th>Member Name</th><th>Trainer</th><th>Sessions</th><th>Amount</th><th>Note</th><th>Actions</th></tr></thead>
       <tbody>${list.map(pt => `<tr>
         <td class="td-muted">${fmtDate(pt.date)}</td>
-        <td><strong>${pt.memberName}</strong></td>
-        <td class="td-muted">${pt.trainerName}</td>
-        <td class="td-muted" style="text-align:center">${pt.sessions || '—'}</td>
+        <td><strong>${escapeHTML(pt.memberName)}</strong></td>
+        <td class="td-muted">${escapeHTML(pt.trainerName)}</td>
+        <td class="td-muted" style="text-align:center">${escapeHTML(pt.sessions || '—')}</td>
         <td style="color:var(--success);font-weight:700">${fmtMoney(pt.amount)}</td>
-        <td class="td-muted" style="max-width:140px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${pt.note || '—'}</td>
-        <td>${currentUserRole === 'admin' ? `<button class="btn btn-icon btn-sm" title="Delete" onclick="deletePT('${pt.id}')" style="color:var(--danger)">🗑️</button>` : ''}</td>
+        <td class="td-muted" style="max-width:140px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${escapeHTML(pt.note || '—')}</td>
+        <td>${hasAccess('admin') ? `<div class="actions-group">
+          <button class="btn btn-secondary btn-sm" onclick="openAssignment('${actionId(pt.id)}')">${pt.trainerUid ? 'Change access' : 'Assign'}</button>
+          <button class="btn btn-icon btn-sm" title="Delete" onclick="deletePT('${actionId(pt.id)}')" style="color:var(--danger)">🗑️</button>
+        </div>` : ''}</td>
       </tr>`).join('')}</tbody>
     </table>`;
 }
@@ -4095,25 +4166,27 @@ function openPTModal() {
   document.getElementById('ptNote').value        = '';
   const mList = document.getElementById('ptMemberList');
   if (mList) {
-    mList.innerHTML = S.members.map(m => `<option value="${m.name}">`).join('');
+    mList.innerHTML = S.members.map(m => `<option value="${escapeHTML(m.name)}">`).join('');
   }
   const tList = document.getElementById('ptTrainerList');
   if (tList) {
-    tList.innerHTML = S.staff.map(s => `<option value="${s.name}">`).join('');
+    tList.innerHTML = S.staff.map(s => `<option value="${escapeHTML(s.name)}">`).join('');
   }
   openModal('ptModal');
 }
 
 async function savePT() {
+  const generation = authGeneration;
   const memberName  = document.getElementById('ptMemberName').value.trim();
   const trainerName = document.getElementById('ptTrainerName').value.trim();
   const amount      = parseFloat(document.getElementById('ptAmount').value);
-  const sessions    = parseInt(document.getElementById('ptSessions').value) || 0;
+  const sessions    = Number(document.getElementById('ptSessions').value);
   const date        = document.getElementById('ptDate').value;
   const note        = document.getElementById('ptNote').value.trim();
 
   if (!memberName)            { toast('Enter member name', 'error'); return; }
   if (!trainerName)           { toast('Enter trainer name', 'error'); return; }
+  if (!Number.isSafeInteger(sessions) || sessions < 0) { toast('Enter a whole number of sessions', 'error'); return; }
   if (!amount || amount <= 0) { toast('Enter valid amount', 'error'); return; }
   if (!date)                  { toast('Select date', 'error'); return; }
 
@@ -4123,33 +4196,107 @@ async function savePT() {
   };
   showLoader(true);
   try {
-    S.personalTraining.push(record);
     await fsSet('personalTraining', record.id, record);
+    if (!sessionIsCurrent(generation)) return;
+    upsertLocal(S.personalTraining, record);
     closeModal('ptModal');
     toast('Personal training record saved!', 'success');
     renderPersonalTraining();
   } catch(e) {
-    toast('Error saving record: ' + e.message, 'error');
-    S.personalTraining = S.personalTraining.filter(p => p.id !== record.id);
+    if (sessionIsCurrent(generation)) toast('Error saving record: ' + e.message, 'error');
   } finally {
-    showLoader(false);
+    if (sessionIsCurrent(generation)) showLoader(false);
   }
 }
 
-function deletePT(id) {
-  confirm2('Delete Record', 'Remove this personal training record?', async () => {
-    showLoader(true);
-    try {
-      await fsDelete('personalTraining', id);
-      S.personalTraining = S.personalTraining.filter(p => p.id !== id);
-      toast('Record deleted', 'success');
-      renderPersonalTraining();
-    } catch(e) {
-      toast('Error deleting: ' + e.message, 'error');
-    } finally {
-      showLoader(false);
+async function openAssignment(id) {
+  if (!hasAccess('admin')) return;
+  const generation = authGeneration;
+  showLoader(true);
+  try {
+    const [snapshot, users] = await Promise.all([
+      getDocFromServer(doc(db, 'personalTraining', id)),
+      getDocsFromServer(collection(db, 'users'))
+    ]);
+    if (!sessionIsCurrent(generation)) return;
+    if (!snapshot.exists()) {
+      toast('This PT record no longer exists.', 'warning');
+      return;
     }
-  });
+    const pt = snapshot.data();
+    const select = document.getElementById('trainerAccount');
+    select.replaceChildren(new Option('No trainer access', ''));
+    for (const user of users.docs) {
+      const profile = verifiedProfile(user, user.id);
+      if (profile?.role === 'trainer') {
+        select.add(new Option(`${profile.name} (${profile.email})`, user.id));
+      }
+    }
+    if (pt.trainerUid) select.value = pt.trainerUid;
+    if (select.selectedIndex < 0) select.value = '';
+    document.getElementById('assignmentInfo').textContent =
+      `${pt.memberName} · ${fmtDate(pt.date)} · ${pt.sessions || '—'} sessions · Recorded trainer: ${pt.trainerName}`;
+    assignmentId = id;
+    openModal('assignmentModal');
+  } catch (err) {
+    if (sessionIsCurrent(generation)) toast('Unable to load trainer logins.', 'error');
+  } finally {
+    if (sessionIsCurrent(generation)) showLoader(false);
+  }
+}
+
+// The billing document is never shared. Project three fields under the selected login.
+async function changeAssignment(id, uid, removeRecord = false) {
+  if (!hasAccess('admin') || !id) return;
+  const generation = authGeneration;
+  const ref = doc(db, 'personalTraining', id);
+  const sessionRef = account => doc(db, 'users', account, 'sessions', id);
+  showLoader(true);
+  try {
+    const saved = await runTransaction(db, async tx => {
+      const snapshot = await tx.get(ref);
+      if (!snapshot.exists()) throw new Error('PT record no longer exists');
+      const record = snapshot.data();
+      if (uid && (typeof record.memberName !== 'string' || /(?:\d[\s.()+-]*){7}|₹/.test(record.memberName))) {
+        throw new Error('Remove the phone number or fee from the client name before sharing this record');
+      }
+      if (uid) {
+        const login = await tx.get(doc(db, 'users', uid));
+        if (verifiedProfile(login, uid)?.role !== 'trainer') throw new Error('Select an active trainer');
+      }
+      if (!sessionIsCurrent(generation)) throw new Error('Session changed');
+      if (record.trainerUid && record.trainerUid !== uid) tx.delete(sessionRef(record.trainerUid));
+      if (removeRecord) {
+        tx.delete(ref);
+        return null;
+      }
+      if (uid) tx.set(sessionRef(uid), {
+        memberName: record.memberName, date: record.date, sessions: record.sessions || 0
+      });
+      tx.update(ref, { trainerUid: uid });
+      return { ...record, id, trainerUid: uid };
+    });
+    if (!sessionIsCurrent(generation)) return;
+    if (saved) upsertLocal(S.personalTraining, saved);
+    else S.personalTraining = S.personalTraining.filter(row => row.id !== id);
+    assignmentId = null;
+    closeModal('assignmentModal');
+    renderPersonalTraining();
+    toast(saved ? 'Trainer access updated' : 'Record deleted');
+  } catch (err) {
+    if (sessionIsCurrent(generation)) toast('PT update failed: ' + err.message, 'error');
+  } finally {
+    if (sessionIsCurrent(generation)) showLoader(false);
+  }
+}
+
+function saveAssignment() {
+  return changeAssignment(assignmentId, document.getElementById('trainerAccount').value);
+}
+
+function deletePT(id) {
+  confirm2('Delete Record', 'Remove this personal training record and trainer access?',
+    () => changeAssignment(id, '', true));
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -4186,10 +4333,10 @@ function renderExpenses() {
       <thead><tr><th>Date</th><th>Description</th><th>Amount</th><th>Added By</th><th>Actions</th></tr></thead>
       <tbody>${list.map(ex => `<tr>
         <td class="td-muted">${fmtDate(ex.date)}</td>
-        <td><strong>${ex.description}</strong></td>
+        <td><strong>${escapeHTML(ex.description)}</strong></td>
         <td style="color:var(--danger);font-weight:700">${fmtMoney(ex.amount)}</td>
-        <td class="td-muted">${ex.addedBy || '—'}</td>
-        <td>${currentUserRole === 'admin' ? `<button class="btn btn-icon btn-sm" title="Delete" onclick="deleteExpense('${ex.id}')" style="color:var(--danger)">🗑️</button>` : ''}</td>
+        <td class="td-muted">${escapeHTML(ex.addedBy || '—')}</td>
+        <td>${currentUserRole === 'admin' ? `<button class="btn btn-icon btn-sm" title="Delete" onclick="deleteExpense('${actionId(ex.id)}')" style="color:var(--danger)">🗑️</button>` : ''}</td>
       </tr>`).join('')}</tbody>
     </table>`;
 }
@@ -4248,25 +4395,40 @@ function deleteExpense(id) {
 
 //  WINDOW EXPORTS (required for ES module onclick handlers)
 // ─────────────────────────────────────────────────────────────────
+// HTML handlers form an allowlist. Keep unguarded renderers and openModal private.
 Object.assign(window, {
-  handleLogin, doLogout, showApp, setupAdmin,
-  navigate, toggleSidebar, closeSidebar,
-  openModal, closeModal,
-  openMemberModal, saveMember, deleteMember, openProfile, onMemberPlanChange, updateMemberDue, updatePayDue, previewPhoto,
-  openPlanModal, savePlan, deletePlan,
-  openPaymentModal, savePayment, deletePayment, openRenewalModal, onPayMemberChange, onPayPlanChange, exportCSV,
-  renderReceivables, renderDuesPage, openCollectModal, saveCollect, deleteReceivable,
-  renderReports, setReportTab, renderReport, exportReport, rptPrevMonth, rptNextMonth, rptThisMonth,
+  handleLogin, showForgotPassword, hideForgotPassword, sendResetEmail, toggleLoginPassword
+});
+function exposeActions(scope, handlers) {
+  for (const [name, fn] of Object.entries(handlers)) {
+    window[name] = (...args) => {
+      if (!sessionReady || !hasAccess(scope)) {
+        toast('Access denied', 'warning');
+        return;
+      }
+      return fn(...args);
+    };
+  }
+}
+exposeActions('signedIn', { doLogout, navigate, toggleSidebar, closeSidebar, closeModal });
+exposeActions('desk', {
+  openMemberModal, saveMember, openProfile, onMemberPlanChange, updateMemberDue, updatePayDue, previewPhoto,
+  openPaymentModal, savePayment, openRenewalModal, onPayMemberChange, onPayPlanChange,
+  renderReceivables, renderDuesPage, openCollectModal, saveCollect,
   openInvoiceModal, printInvoice, downloadInvoiceImage, downloadInvoicePDF, shareInvoiceWA,
-  openEnquiryModal, saveEnquiry, updateEnqStatus, deleteEnquiry,
-  openStaffModal, saveStaff, deleteStaff,
+  openEnquiryModal, saveEnquiry, updateEnqStatus,
   renderMembers, renderPayments, renderEnquiries,
   sendWA_expiry, sendWA_receipt, sendWA_enquiry, sendWA_due,
+  renderPersonalTraining, openPTModal, savePT
+});
+exposeActions('admin', {
+  deleteMember, deletePayment, deleteReceivable, deleteEnquiry, deletePT,
+  openPlanModal, savePlan, deletePlan, exportCSV,
+  renderReports, setReportTab, renderReport, exportReport, rptPrevMonth, rptNextMonth, rptThisMonth,
+  openStaffModal, saveStaff, deleteStaff,
   openSettingsModal, saveSettings, saveGymSettings, createAppUser, deleteAppUser, renderUsersAdmin,
-  editUserRole, restoreUserAccess,
-  showForgotPassword, hideForgotPassword, sendResetEmail, toggleLoginPassword,
-  renderPersonalTraining, openPTModal, savePT, deletePT,
-  renderExpenses, openExpenseModal, saveExpense, deleteExpense,
+  editUserRole, restoreUserAccess, openAssignment, saveAssignment,
+  renderExpenses, openExpenseModal, saveExpense, deleteExpense
 });
 
 // ─────────────────────────────────────────────────────────────────
@@ -4276,71 +4438,70 @@ showLoader(true);
 
 let authGeneration = 0;
 let startupError = '';
-onAuthStateChanged(auth, async (user) => {
+
+function showSignedOut() {
+  showLoader(false);
+  showLoginPage();
+  if (!startupError) return;
+  const err = document.getElementById('loginError');
+  err.textContent = startupError;
+  err.style.display = 'block';
+  startupError = '';
+}
+
+async function endSession(message) {
   const generation = ++authGeneration;
-  const stillCurrent = () => generation === authGeneration && auth.currentUser?.uid === user?.uid;
-  if (user) {
-    showLoader(true);
-    currentUser = user;
-    try {
-      await fetchUserRole(user.uid);
-      if (!stillCurrent()) return;
-      const loaded = await load();
-      if (!stillCurrent()) return;
-      if (!loaded) {
-        // Credentials were accepted, but the database is unavailable.
-        // Never seed default plans or synchronize dues after a failed read.
-        startupError = 'Sign-in succeeded, but gym data could not be loaded. Please try again or contact the administrator.';
-        await signOut(auth);
-        return;
-      }
-      try {
-        await initDefaults();
-        if (!stillCurrent()) return;
-        await syncMissingDues();
-        if (!stillCurrent()) return;
-        setupDashboardListeners();
-      } catch (err) {
-        console.warn('Gym data initialization failed:', err?.code || 'unknown');
-        toast('Some gym data could not be synchronized. Please contact the administrator.', 'error');
-      }
-      if (!stillCurrent()) return;
-      startIdleTimer();
-      showApp();
-    } catch (err) {
-      console.warn('Session initialization failed:', err?.code || 'unknown');
-      if (stillCurrent()) {
-        startupError = startupError || 'Sign-in could not be completed. Please try again.';
-        try { await signOut(auth); } catch (_) {
-          toast(startupError, 'error');
-        }
-      }
-    } finally {
-      if (generation === authGeneration) showLoader(false);
+  startupError = message;
+  clearSession();
+  showLoader(true);
+  try {
+    await signOut(auth);
+  } catch (_) {
+    // Do not restore the previous user's data if Firebase cannot end the session.
+    if (generation !== authGeneration) return;
+    startupError = 'Sign-out failed. Close this browser before sharing this device.';
+    showSignedOut();
+  }
+}
+
+onAuthStateChanged(auth, async user => {
+  const generation = ++authGeneration;
+  clearSession();
+  if (!user) {
+    showSignedOut();
+    return;
+  }
+  startupError = '';
+  showLoader(true);
+  currentUser = user;
+  const stillCurrent = () => generation === authGeneration && auth.currentUser?.uid === user.uid;
+  try {
+    const profile = await fetchUserRole(user.uid);
+    if (!stillCurrent()) return;
+    if (!profile) {
+      await endSession('This login has no active staff profile. Contact an admin to check your access.');
+      return;
     }
-  } else {
-    stopIdleTimer();
-    _dashUnsubs.forEach(unsubscribe => unsubscribe());
-    _dashUnsubs = [];
-    currentUser = null;
-    currentUserRole = null;
-    currentUserName = 'User';
-    showLoader(false);
-    try {
-      const isFirstRun = startupError ? false : await checkFirstRun();
-      if (generation !== authGeneration) return;
-      if (isFirstRun) showSetupPage();
-      else showLoginPage();
-    } catch(e) {
-      if (generation !== authGeneration) return;
-      showLoginPage();
+    currentUserRole = profile.role;
+    currentUserName = profile.name || user.email || 'User';
+    unsubscribeProfile = watchAccess(user.uid, stillCurrent);
+    const loaded = await load(stillCurrent);
+    if (!stillCurrent()) return;
+    if (!loaded) {
+      await endSession('Sign-in succeeded, but gym data could not be loaded. Please try again or contact the administrator.');
+      return;
     }
-    if (generation === authGeneration && startupError) {
-      const err = document.getElementById('loginError');
-      err.textContent = startupError;
-      err.style.display = 'block';
-      startupError = '';
-    }
+    if (hasAccess('admin')) await initDefaults();
+    if (!stillCurrent()) return;
+    setupDashboardListeners(stillCurrent);
+    sessionReady = true;
+    startIdleTimer();
+    showApp();
+  } catch (err) {
+    console.warn('Session initialization failed:', err?.code || 'unknown');
+    if (stillCurrent()) await endSession('Staff access could not be verified. Check your connection or contact an admin.');
+  } finally {
+    if (generation === authGeneration) showLoader(false);
   }
 });
 </script>
