@@ -13,8 +13,8 @@ service cloud.firestore {
       return request.auth != null && exists(userPath(request.auth.uid)) && enabled(request.auth.uid, roles);
     }
     function admin() { return isRole(['admin']); }
-    function desk() { return isRole(['admin', 'receptionist']); }
-    function reception() { return isRole(['receptionist']); }
+    function desk() { return isRole(['admin', 'receptionist', 'manager']); }
+    function reception() { return isRole(['receptionist', 'manager']); }
     function changedOnly(keys) {
       return request.resource.data.diff(resource.data).affectedKeys().hasOnly(keys);
     }
@@ -27,10 +27,10 @@ service cloud.firestore {
         && request.resource.data.keys().hasOnly(['uid','name','email','role','active'])
         && request.resource.data.uid == uid && request.resource.data.active == true
         && request.resource.data.name is string && request.resource.data.email is string
-        && request.resource.data.role in ['admin','receptionist','trainer'];
+        && request.resource.data.role in ['admin','receptionist','manager','trainer'];
       allow update: if admin() && request.auth.uid != uid && changedOnly(['role','active'])
         && request.resource.data.get('uid', uid) == uid
-        && request.resource.data.role in ['admin','receptionist','trainer']
+        && request.resource.data.role in ['admin','receptionist','manager','trainer']
         && request.resource.data.get('active', true) is bool;
 
       // No phone, note or fee fields. Trainers can list only their own subcollection.
@@ -82,7 +82,18 @@ service cloud.firestore {
       allow read, write: if admin();
     }
     match /expenses/{id} {
-      allow read, write: if admin();
+      function validExpense(e) {
+        return e.keys().hasOnly(['description','amount','date','addedBy','addedByUid','createdAt'])
+          && e.addedByUid == request.auth.uid
+          && e.addedBy == get(userPath(request.auth.uid)).data.name
+          && e.description is string && e.description.size() > 0
+          && e.date is string && e.date.matches('[0-9]{4}-[0-9]{2}-[0-9]{2}')
+          && e.createdAt is string && e.createdAt.matches('[0-9]{4}-[0-9]{2}-[0-9]{2}')
+          && money(e.amount) && e.amount > 0;
+      }
+      allow read: if isRole(['admin','manager']);
+      allow create: if admin() || (isRole(['manager']) && validExpense(request.resource.data));
+      allow update, delete: if admin();
     }
     match /enquiries/{id} {
       allow read, create, update: if desk();

@@ -359,7 +359,7 @@
     .staff-role { display: inline-block; padding: 3px 12px; border-radius: 20px; font-size: 11px; font-weight: 700; margin-bottom: 14px; }
     .role-admin { background: var(--danger-bg); color: var(--danger); }
     .role-receptionist { background: var(--info-bg); color: var(--info); }
-    .role-trainer { background: var(--success-bg); color: var(--success); }
+    .role-manager, .role-trainer { background: var(--success-bg); color: var(--success); }
     .staff-info { font-size: 12.5px; color: var(--text2); line-height: 2; margin-bottom: 16px; }
     .staff-actions { display: flex; gap: 8px; }
 
@@ -492,7 +492,7 @@
     .user-tag { display:inline-flex;align-items:center;padding:3px 10px;border-radius:20px;font-size:11px;font-weight:700; }
     .user-tag-admin { background:var(--danger-bg);color:var(--danger); }
     .user-tag-receptionist { background:var(--info-bg);color:var(--info); }
-    .user-tag-trainer { background:var(--success-bg);color:var(--success); }
+    .user-tag-manager, .user-tag-trainer { background:var(--success-bg);color:var(--success); }
   </style>
 </head>
 <body>
@@ -931,6 +931,7 @@
                 <select id="newUserRole">
                   <option value="admin">Admin</option>
                   <option value="receptionist" selected>Receptionist</option>
+                  <option value="manager">Manager</option>
                   <option value="trainer">Trainer</option>
                 </select>
               </div>
@@ -1163,6 +1164,7 @@
           <select id="sfRole">
             <option value="Admin">Admin</option>
             <option value="Receptionist">Receptionist</option>
+            <option value="Manager">Manager</option>
             <option value="Trainer">Trainer</option>
           </select>
         </div>
@@ -1477,18 +1479,18 @@ function emptyState() {
 let S = emptyState();
 
 // Every route, action and collection must explicitly opt in to a role.
-const ROLES = ['admin', 'receptionist', 'trainer'];
+const ROLES = ['admin', 'receptionist', 'manager', 'trainer'];
 const ACCESS = {
-  signedIn: ROLES, admin: ['admin'], desk: ['admin', 'receptionist'], trainer: ['trainer']
+  signedIn: ROLES, admin: ['admin'], desk: ['admin', 'receptionist', 'manager'], expenseEntry: ['admin', 'manager'], trainer: ['trainer']
 };
 const PAGE_ACCESS = {
   dashboard: 'signedIn', members: 'desk', plans: 'desk', payments: 'desk', dues: 'desk',
   enquiries: 'desk', personaltraining: 'desk', staff: 'admin', analytics: 'admin',
-  reports: 'admin', settings: 'admin', expenses: 'admin'
+  reports: 'admin', settings: 'admin', expenses: 'expenseEntry'
 };
 const READ_ACCESS = {
   members: 'desk', plans: 'desk', payments: 'desk', enquiries: 'desk', receivables: 'desk',
-  personalTraining: 'desk', staff: 'admin', expenses: 'admin', trainerSessions: 'trainer'
+  personalTraining: 'desk', staff: 'admin', expenses: 'expenseEntry', trainerSessions: 'trainer'
 };
 function hasAccess(scope) {
   return !!currentUser?.uid && currentUser.uid === auth.currentUser?.uid &&
@@ -1500,6 +1502,7 @@ function canVisit(page) {
 function requireWrite(coll, operation) {
   // Payments and balance changes go through transactions, never these generic helpers.
   if (hasAccess('admin')) return;
+  if (coll === 'expenses' && operation === 'create' && hasAccess('expenseEntry')) return;
   if (hasAccess('desk') && (
     (coll === 'enquiries' && ['create', 'update'].includes(operation)) ||
     (coll === 'members' && operation === 'update') ||
@@ -2217,7 +2220,7 @@ function renderMembers() {
         const st = getMemberStatus(m.expiryDate);
         const lp = getLastPaymentId(m.id);
         const invoiceBtn = lp ? '<button class="btn btn-icon btn-sm" title="Last Invoice" onclick="openInvoiceModal(\'' + actionId(lp) + '\')">🧾</button>' : '';
-        const canEdit = ['admin','receptionist'].includes(currentUserRole);
+        const canEdit = hasAccess('desk');
         const editBtn   = canEdit ? '<button class="btn btn-icon btn-sm" title="Edit" onclick="openMemberModal(\'' + actionId(m.id) + '\')">✏️</button>' : '';
         const deleteBtn = hasAccess('admin') ? '<button class="btn btn-icon btn-sm" title="Delete" onclick="deleteMember(\'' + actionId(m.id) + '\')" style="color:var(--danger)">🗑️</button>' : '';
         return `<tr>
@@ -3173,7 +3176,7 @@ function renderDuesPage() {
     return;
   }
 
-  const canCollect = ['admin','receptionist'].includes(currentUserRole);
+  const canCollect = hasAccess('desk');
   const sorted = [...pending].sort((a,b) => (b.createdAt||'').localeCompare(a.createdAt||''));
 
   wrap.innerHTML = `
@@ -3472,7 +3475,7 @@ function renderStaff() {
     grid.innerHTML = `<div class="empty-state" style="grid-column:1/-1"><div class="empty-icon">👨‍💼</div><div class="empty-title">No Staff Added</div><button class="btn btn-primary" onclick="openStaffModal()">➕ Add Staff</button></div>`;
     return;
   }
-  const rc = { Admin:'role-admin', Receptionist:'role-receptionist', Trainer:'role-trainer' };
+  const rc = { Admin:'role-admin', Receptionist:'role-receptionist', Manager:'role-manager', Trainer:'role-trainer' };
   grid.innerHTML = S.staff.map(s=>`
     <div class="staff-card">
       <div class="staff-avatar">${s.photo?`<img src="${escapeHTML(s.photo)}" alt="">`:'👤'}</div>
@@ -4066,7 +4069,7 @@ async function renderUsersAdmin() {
       return;
     }
     const roleTag = r => {
-      const cls = { admin:'user-tag-admin', receptionist:'user-tag-receptionist', trainer:'user-tag-trainer' };
+      const cls = { admin:'user-tag-admin', receptionist:'user-tag-receptionist', manager:'user-tag-manager', trainer:'user-tag-trainer' };
       return `<span class="user-tag ${cls[r]||''}">${escapeHTML(r)}</span>`;
     };
     wrap.innerHTML = `
@@ -4081,7 +4084,7 @@ async function renderUsersAdmin() {
                 ${u.docId === currentUser?.uid
                   ? roleTag(u.role)
                   : `<select class="filter-select" style="padding:4px 8px;font-size:12px" onchange="editUserRole('${actionId(u.docId)}',this.value)">
-                      ${['admin','receptionist','trainer'].map(r=>`<option value="${r}" ${u.role===r?'selected':''}>${r}</option>`).join('')}
+                      ${ROLES.map(r=>`<option value="${r}" ${u.role===r?'selected':''}>${r}</option>`).join('')}
                     </select>`
                 }
               </td>
@@ -4450,7 +4453,7 @@ async function saveExpense() {
 
   const record = {
     id: uid('exp'), description, amount, date,
-    addedBy: currentUserName, createdAt: todayStr(),
+    addedBy: currentUserName, addedByUid: currentUser.uid, createdAt: todayStr(),
   };
   showLoader(true);
   try {
@@ -4519,7 +4522,10 @@ exposeActions('admin', {
   openStaffModal, saveStaff, deleteStaff,
   openSettingsModal, saveSettings, saveGymSettings, createAppUser, deleteAppUser, renderUsersAdmin,
   editUserRole, restoreUserAccess, openAssignment, saveAssignment,
-  renderExpenses, openExpenseModal, saveExpense, deleteExpense
+  deleteExpense
+});
+exposeActions('expenseEntry', {
+  renderExpenses, openExpenseModal, saveExpense
 });
 
 // ─────────────────────────────────────────────────────────────────

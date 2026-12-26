@@ -31,6 +31,7 @@ beforeEach(async () => {
     const batch = writeBatch(db);
     const data = {
       'users/owner': {uid:'owner', name:'Owner', role:'admin'},
+      'users/lead': profile('lead','manager'),
       'users/front': profile('front','receptionist'),
       'users/coach': profile('coach','trainer'),
       'users/other': profile('other','trainer'),
@@ -125,7 +126,7 @@ test('only active admins can manage other accounts, including legacy owner', asy
   await assertFails(updateDoc(doc(owner,'users/owner'), {role:'trainer'}));
   await assertFails(updateDoc(doc(owner,'users/new'), {role:'invalid'}));
   await assertFails(deleteDoc(doc(owner,'users/new')));
-  for (const uid of ['coach','front']) {
+  for (const uid of ['coach','front','lead']) {
     const db = as(uid);
     await assertFails(updateDoc(doc(db,'users/'+uid), {role:'admin'}));
     await assertFails(updateDoc(doc(db,'users/owner'), {active:false}));
@@ -300,6 +301,7 @@ test('a discounted registration is rejected at the database for reception and al
     return batch.commit();
   };
   await assertFails(register(as('front')));
+  await assertFails(register(as('lead')));
   await assertSucceeds(register(as('owner')));
 });
 
@@ -431,4 +433,31 @@ test('two desks renewing from the same expiry create only one receipt and one ex
   assert.equal((await read(db,'members/ML005')).data().expiryDate,'2027-03-02');
   assert.equal(desks.filter(app=>app.el('paymentModal').classList.contains('active')).length,1);
   assert.ok(desks.some(app=>app.el('toastContainer').textContent.includes('Membership changed')));
+});
+
+test('manager gets desk and expense entry but no expense revisions or admin tools',async t=>{
+  const app=await openApp(t,'lead');
+  const {window:w,el,db}=app;
+  for(const page of ['members','payments','plans','dues','enquiries','personaltraining','expenses']) assert.equal(app.access(page),true,page);
+  for(const page of ['reports','analytics','staff','settings']) assert.equal(app.access(page),false,page);
+  assert.equal(el('payDue').readOnly,true);
+  assert.equal(el('mPayDue').readOnly,true);
+  w.navigate('expenses');
+  assert.match(el('expTable').textContent,/Private expense/);
+  w.openExpenseModal();
+  el('expDescription').value='Cleaning';
+  el('expAmount').value='150.50';
+  await w.saveExpense();
+  const saved=(await getDocs(collection(db,'expenses'))).docs.find(d=>d.data().description==='Cleaning');
+  assert.ok(saved,el('toastContainer').textContent);
+  assert.equal(saved.data().addedByUid,'lead');
+  assert.equal(el('expTable').querySelector('[title="Delete"]'),null);
+  await assertFails(updateDoc(saved.ref,{amount:3}));
+  await assertFails(deleteDoc(saved.ref));
+  await assertFails(setDoc(doc(db,'expenses/invalid'),{...saved.data(),amount:-1}));
+  await assertFails(setDoc(doc(db,'expenses/spoof'),{...saved.data(),addedByUid:'owner'}));
+  await assertFails(setDoc(doc(as('front'),'expenses/x'),{...saved.data(),addedByUid:'front',addedBy:'front'}));
+  await assertFails(getDocs(collection(db,'staff')));
+  await assertFails(deleteDoc(doc(db,'personalTraining/pt1')));
+  await assertSucceeds(deleteDoc(doc(as('owner'),saved.ref.path)));
 });
