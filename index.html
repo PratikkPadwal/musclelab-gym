@@ -755,7 +755,7 @@
         <!-- Report type tabs -->
         <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:20px" id="reportTabs">
           <button class="btn btn-primary   rpt-tab" data-rpt="monthly"  onclick="setReportTab('monthly')">📅 Monthly Collection</button>
-          <button class="btn btn-secondary rpt-tab" data-rpt="daterange" onclick="setReportTab('daterange')">📆 Date Range</button>
+          <button class="btn btn-secondary rpt-tab" data-rpt="daterange" onclick="setReportTab('daterange')">📆 Receipts by date</button>
           <button class="btn btn-secondary rpt-tab" data-rpt="dues"     onclick="setReportTab('dues')">💸 Pending Dues</button>
           <button class="btn btn-secondary rpt-tab" data-rpt="members"  onclick="setReportTab('members')">👥 Member List</button>
         </div>
@@ -1276,6 +1276,7 @@
         </div>
         <div class="form-group">
           <label>Amount (₹) *</label>
+          <select id="ptMode" aria-label="PT payment mode"><option>Cash</option><option>UPI</option><option>Card</option></select>
           <input type="number" id="ptAmount" placeholder="0" min="0">
         </div>
         <div class="form-group">
@@ -2077,6 +2078,7 @@ function setupDashboardListeners(stillCurrent) {
     _dashUnsubs.push(onSnapshot(ref, { includeMetadataChanges: true }, snap => {
       if (!stillCurrent() || snap.metadata.fromCache || snap.metadata.hasPendingWrites || !hasAccess(READ_ACCESS[key])) return;
       S[key] = rows(snap);
+      if (hasAccess('admin') && document.getElementById('reportsPage')?.classList.contains('active')) renderReport();
       if (key === 'plans' && document.getElementById('plansPage').classList.contains('active')) renderPlans();
       if (canVisit('dashboard') && document.getElementById('dashboardPage').classList.contains('active')) {
         renderDashboard();
@@ -2360,7 +2362,7 @@ function updateMemberDue() {
   const plan = S.admissionPlans.find(p => p.id === document.getElementById('mPlan').value);
   if (!plan || S.editMemberId) return;
   const paid = parseFloat(document.getElementById('mPayAmt').value || 0) || 0;
-  const due  = Math.max(0, plan.price - paid);
+  const due = Math.max(0,Math.round(plan.price*100)-Math.round(paid*100))/100;
   document.getElementById('mPayDue').value = due > 0 ? due : '0';
 }
 
@@ -2428,6 +2430,7 @@ async function saveMember() {
         const expiryDate = addDays(joinDate, Number(livePlan.days));
         const member = { id, ...fields, planName: livePlan.name,
           expiryDate, photo: newPhoto || '', createdAt: todayStr() };
+        if (!paid && sale.discountAmount) member.initialDiscount = sale.discountAmount;
         const receipt = paid > 0 ? await readAvailableReceipt(tx, firstNo) : null;
         const payment = receipt ? { ...receipt, memberId: id, memberName: name,
           ...sale, mode, planId, planName: livePlan.name, date: joinDate,
@@ -2707,7 +2710,6 @@ function renderPayments() {
         <td><div class="actions-group">
           <button class="btn btn-icon btn-sm" title="Invoice" onclick="openInvoiceModal('${actionId(p.id)}')">🧾</button>
           <button class="btn btn-whatsapp btn-sm" title="Send Receipt via WhatsApp" onclick="sendWA_receipt('${actionId(p.id)}')">💬</button>
-          ${currentUserRole === 'admin' ? `<button class="btn btn-icon btn-sm" title="Delete" onclick="deletePayment('${actionId(p.id)}')" style="color:var(--danger)">🗑️</button>` : ''}
         </div></td>
       </tr>`).join('')}</tbody>
     </table>`;
@@ -2780,7 +2782,7 @@ function updatePayDue() {
   const plan = selectedPaymentPlan();
   if (!plan) { document.getElementById('payDue').value = '0'; return; }
   const paid = parseFloat(document.getElementById('payAmt').value || 0) || 0;
-  const due  = Math.max(0, plan.price - paid);
+  const due = Math.max(0,Math.round(plan.price*100)-Math.round(paid*100))/100;
   document.getElementById('payDue').value = due > 0 ? due : '0';
 }
 
@@ -2855,37 +2857,10 @@ async function savePayment() {
   }
 }
 
-function deletePayment(id) {
-  confirm2('Delete Payment', 'Remove this payment record?', async () => {
-    showLoader(true);
-    try {
-      await fsDelete('payments', id);
-      S.payments = S.payments.filter(p => p.id!==id);
-      toast('Payment deleted','success');
-      renderPayments();
-    } catch(e) {
-      toast('Error deleting payment: ' + e.message, 'error');
-    } finally {
-      showLoader(false);
-    }
-  });
-}
 
 function exportCSV() {
   if (!S.payments.length) { toast('No payments to export','warning'); return; }
-  const header = ['Receipt No','Date','Member Name','Amount','Mode','Plan','Expiry Date','Note'];
-  const rows = S.payments.map(p => [
-    p.receiptNo, p.date, `"${p.memberName}"`, p.amount, p.mode,
-    `"${p.planName||''}"`, p.expiryDate||'', `"${p.note||''}"`
-  ]);
-  const csv = [header.join(','), ...rows.map(r=>r.join(','))].join('\n');
-  const a = Object.assign(document.createElement('a'), {
-    href: URL.createObjectURL(new Blob(['\uFEFF'+csv],{type:'text/csv;charset=utf-8;'})),
-    download: `musclelab_payments_${todayStr()}.csv`
-  });
-  a.click();
-  URL.revokeObjectURL(a.href);
-  toast('Payments exported!','success');
+  _csvDownload('musclelab_payments_'+todayStr()+'.csv',paymentHeaders,S.payments.map(paymentRow));
 }
 
 // ─────────────────────────────────────────────────────────────────
@@ -2936,8 +2911,6 @@ function renderReport() {
 }
 
 function renderReports() {
-  // Keep quoted terms stable until the registration transaction checks them.
-  S.admissionPlans = S.plans.map(p => ({...p}));
   // Populate plan dropdown in members filter
   const ps = document.getElementById('rptMemberPlan');
   if (ps && ps.options.length <= 1) {
@@ -2955,9 +2928,11 @@ function renderReports() {
 
 // ── helpers ──────────────────────────────────────────────────────
 function _csvDownload(filename, headers, rows, summaryRows) {
-  const escape = v => (v === null || v === undefined) ? '' :
-    (String(v).includes(',') || String(v).includes('"') || String(v).includes('\n'))
-      ? `"${String(v).replace(/"/g,'""')}"` : String(v);
+  const escape = value => {
+    let v = String(value ?? '');
+    if (typeof value === 'string' && /^\s*[=+@-]/.test(v)) v = "'" + v;
+    return /[,"\r\n]/.test(v) ? '"' + v.replace(/"/g,'""') + '"' : v;
+  };
   const lines = [
     headers.map(escape).join(','),
     ...rows.map(r => r.map(escape).join(',')),
@@ -3007,42 +2982,55 @@ function _setTable(headers, rows, emptyMsg) {
 }
 
 // ── Monthly Collection ────────────────────────────────────────────
+const paymentHeaders = ['Receipt No','Date','Member / description','Phone','Type','Amount (₹)','Mode','Expiry Date','Note','Discount (₹)','Balance after payment (₹)'];
+function paymentRow(p) {
+  return [p.receiptNo,p.date,p.memberName,getMember(p.memberId)?.phone || '',
+    p.relatedReceivableId ? 'Due collection' : p.planName || 'Membership',
+    Number(p.amount),p.mode,p.expiryDate || '',p.note || '',p.discountAmount ?? '',p.balanceAfter ?? p.dueAtSale ?? ''];
+}
+function sumPaise(records,field='amount') {
+  return records.reduce((total,r) => total + Math.round(Number(r[field] || 0)*100),0);
+}
+function monthlyLedger(month) {
+  const inMonth = item => item.date?.startsWith(month);
+  const payments = S.payments.filter(inMonth);
+  const pt = S.personalTraining.filter(inMonth);
+  const expenses = S.expenses.filter(inMonth);
+  const deferred = S.members.filter(m => m.initialDiscount && m.joinDate?.startsWith(month));
+  const receipts = [...payments,...pt];
+  const collected = sumPaise(receipts);
+  const spent = sumPaise(expenses);
+  const modes = ['Cash','UPI','Card'];
+  const summary = [
+    ['Total collection',collected/100],
+    ['Expenses',spent/100],
+    ['Net cash flow',(collected-spent)/100],
+    ['Membership payments',sumPaise(payments.filter(p=>!p.relatedReceivableId))/100],
+    ['Dues collected',sumPaise(payments.filter(p=>p.relatedReceivableId))/100],
+    ['Personal training',sumPaise(pt)/100],
+    ...modes.map(mode=>[mode,sumPaise(receipts.filter(r=>r.mode===mode))/100]),
+    ['Mode unrecorded',sumPaise(receipts.filter(r=>!modes.includes(r.mode)))/100],
+    ['Discounts',(sumPaise(payments,'discountAmount')+sumPaise(deferred,'initialDiscount'))/100],
+    ['Still due from this month',sumPaise(S.receivables.filter(r=>r.createdAt?.startsWith(month) && r.status==='pending'))/100],
+    ['New members',S.members.filter(m=>m.joinDate?.startsWith(month)).length]
+  ];
+  const rows = [
+    ...payments.map(paymentRow),
+    ...pt.map(r=>['',r.date,r.memberName,'','Personal training',Number(r.amount),r.mode || 'Unrecorded','',r.trainerName,'','']),
+    ...expenses.map(r=>['',r.date,r.description,'','Expense',-Number(r.amount),'','',r.addedBy,'','']),
+    ...deferred.map(m=>['',m.joinDate,m.name,m.phone,'Admission discount',0,'','','No payment',m.initialDiscount,''])
+  ].sort((a,b)=>b[1].localeCompare(a[1]));
+  return {summary,rows};
+}
 function _rptMonthly() {
-  const mv = document.getElementById('rptMonth')?.value;
-  if (!mv) { _setSummary([]); _setTable([],[],'Select a month above'); return; }
-
-  const pays = S.payments.filter(p => p.date && p.date.startsWith(mv));
-  const ptPays  = S.personalTraining.filter(pt => pt.date && pt.date.startsWith(mv));
-  const ptTotal = ptPays.reduce((s,pt)=>s+Number(pt.amount||0),0);
-  const total   = pays.reduce((s,p) => s+Number(p.amount||0), 0) + ptTotal;
-  const cash    = pays.filter(p=>p.mode==='Cash').reduce((s,p)=>s+Number(p.amount||0),0);
-  const upi     = pays.filter(p=>p.mode==='UPI').reduce((s,p)=>s+Number(p.amount||0),0);
-  const card    = pays.filter(p=>p.mode==='Card').reduce((s,p)=>s+Number(p.amount||0),0);
-
-  // New members joined this month
-  const newMembers = S.members.filter(m => m.joinDate && m.joinDate.startsWith(mv));
-
-  // Dues created this month
-  const dues = S.receivables.filter(r => r.createdAt && r.createdAt.startsWith(mv) && r.status==='pending');
-  const dueTotal = dues.reduce((s,r)=>s+Number(r.amount||0),0);
-
-  _setSummary([
-    { icon:'💰', val: fmtMoney(total),        label:'Total Collection', cls:'blue'   },
-    { icon:'💵', val: fmtMoney(cash),          label:'Cash',             cls:''       },
-    { icon:'📱', val: fmtMoney(upi),           label:'UPI',              cls:''       },
-    { icon:'💳', val: fmtMoney(card),          label:'Card',             cls:''       },
-    { icon:'🏋️', val: fmtMoney(ptTotal),       label:'Personal Training',cls:'purple' },
-    { icon:'👥', val: newMembers.length,        label:'New Members',      cls:'green'  },
-    { icon:'⚠️', val: fmtMoney(dueTotal),      label:'Dues Created',     cls:'orange' },
-  ]);
-
-  const headers = ['Receipt No','Date','Member Name','Phone','Plan','Amount (₹)','Mode','Expiry Date','Note'];
-  const rows = pays.map(p => {
-    const m = getMember(p.memberId);
-    return [p.receiptNo, fmtDate(p.date), p.memberName, m?m.phone:'', p.planName||'', Number(p.amount||0), p.mode, fmtDate(p.expiryDate), p.note||''];
-  });
-
-  _setTable(headers, rows, 'No payments found for this month');
+  const month = document.getElementById('rptMonth').value;
+  if (!month) { _setSummary([]); _setTable([],[],'Select a month above'); return; }
+  const {summary,rows} = monthlyLedger(month);
+  _setSummary(summary.map(([label,value],i)=>({
+    icon:['💰','🧾','📊','🏋️','✅','💪','💵','📱','💳','🔎','🏷️','⚠️','👥'][i],
+    label,val:label==='New members'?value:fmtMoney(value),cls:i===0?'blue':''
+  })));
+  _setTable(paymentHeaders,rows,'No transactions this month');
 }
 
 // ── Date Range ────────────────────────────────────────────────────
@@ -3062,7 +3050,7 @@ function _rptDateRange() {
   );
   pays.sort((a,b) => (b.date||'').localeCompare(a.date||''));
 
-  const total = pays.reduce((s,p)=>s+Number(p.amount||0),0);
+  const total = sumPaise(pays)/100;
   const cash  = pays.filter(p=>p.mode==='Cash').reduce((s,p)=>s+Number(p.amount||0),0);
   const upi   = pays.filter(p=>p.mode==='UPI').reduce((s,p)=>s+Number(p.amount||0),0);
   const card  = pays.filter(p=>p.mode==='Card').reduce((s,p)=>s+Number(p.amount||0),0);
@@ -3075,12 +3063,7 @@ function _rptDateRange() {
     { icon:'🧾', val: pays.length,     label:'Receipts', cls:''     },
   ]);
 
-  const headers = ['Receipt No','Date','Member Name','Phone','Plan','Amount (₹)','Mode','Expiry Date','Note'];
-  const rows = pays.map(p => {
-    const m = getMember(p.memberId);
-    return [p.receiptNo, fmtDate(p.date), p.memberName, m?m.phone:'', p.planName||'', Number(p.amount||0), p.mode, fmtDate(p.expiryDate), p.note||''];
-  });
-  _setTable(headers, rows, 'No payments match the selected filters');
+  _setTable(paymentHeaders,pays.map(paymentRow),'No payments match the selected filters');
 }
 
 // ── Pending Dues ──────────────────────────────────────────────────
@@ -3091,7 +3074,7 @@ function _rptDues() {
     : S.receivables.filter(r => r.status === 'pending');
   rxList.sort((a,b) => (b.createdAt||'').localeCompare(a.createdAt||''));
 
-  const total     = rxList.reduce((s,r)=>s+Number(r.amount||0),0);
+    const total = sumPaise(rxList.filter(r=>r.status==='pending'))/100;
   const pendCount = rxList.filter(r=>r.status==='pending').length;
   const paidCount = rxList.filter(r=>r.status==='collected').length;
 
@@ -3150,26 +3133,9 @@ function exportReport() {
 
   if (tab === 'monthly') {
     const mv = document.getElementById('rptMonth')?.value || '';
-    const pays = S.payments.filter(p => p.date && p.date.startsWith(mv));
-    if (!pays.length) { toast('No data to export','warning'); return; }
-    const total = pays.reduce((s,p)=>s+Number(p.amount||0),0);
-    const cash  = pays.filter(p=>p.mode==='Cash').reduce((s,p)=>s+Number(p.amount||0),0);
-    const upi   = pays.filter(p=>p.mode==='UPI').reduce((s,p)=>s+Number(p.amount||0),0);
-    const card  = pays.filter(p=>p.mode==='Card').reduce((s,p)=>s+Number(p.amount||0),0);
-    const heads  = ['Receipt No','Date','Member Name','Phone','Plan','Amount','Mode','Expiry Date','Note'];
-    const rows   = pays.map(p => {
-      const m = getMember(p.memberId);
-      return [p.receiptNo, p.date, p.memberName, m?m.phone:'', p.planName||'', p.amount, p.mode, p.expiryDate||'', p.note||''];
-    });
-    const summary = [
-      [''],['--- SUMMARY ---'],
-      ['Total Collection','','','','',total],
-      ['Cash','','','','',cash],
-      ['UPI','','','','',upi],
-      ['Card','','','','',card],
-      ['New Members',S.members.filter(m=>m.joinDate&&m.joinDate.startsWith(mv)).length],
-    ];
-    _csvDownload(`musclelab_monthly_${mv}.csv`, heads, rows, summary);
+    if (!mv) return toast('Select a month','warning');
+    const {summary,rows} = monthlyLedger(mv);
+    _csvDownload('musclelab_monthly_'+mv+'.csv',paymentHeaders,rows,summary.map(([key,v])=>[key,'','','','',v]));
 
   } else if (tab === 'daterange') {
     const from = document.getElementById('rptFrom')?.value || '';
@@ -3182,12 +3148,9 @@ function exportReport() {
     if (mode!=='all') pays = pays.filter(p=>p.mode===mode);
     if (q) pays = pays.filter(p=>p.memberName.toLowerCase().includes(q)||(getMember(p.memberId)?.phone||'').includes(q));
     if (!pays.length) { toast('No data to export','warning'); return; }
-    const total = pays.reduce((s,p)=>s+Number(p.amount||0),0);
-    const heads = ['Receipt No','Date','Member Name','Phone','Plan','Amount','Mode','Expiry Date','Note'];
-    const rows  = pays.map(p => {
-      const m = getMember(p.memberId);
-      return [p.receiptNo, p.date, p.memberName, m?m.phone:'', p.planName||'', p.amount, p.mode, p.expiryDate||'', p.note||''];
-    });
+    const total = sumPaise(pays)/100;
+    const heads = paymentHeaders;
+    const rows = pays.sort((a,b)=>b.date.localeCompare(a.date)).map(paymentRow);
     const summary = [[''],['--- SUMMARY ---'],['Total','','','','',total],['Receipts',pays.length]];
     _csvDownload(`musclelab_payments_${from||'all'}_to_${to||'all'}.csv`, heads, rows, summary);
 
@@ -3197,7 +3160,7 @@ function exportReport() {
     if (!rxList.length) { toast('No dues to export','warning'); return; }
     const heads = ['Date','Member Name','Phone','Description','Amount Due','Status','Receipt No'];
     const rows  = rxList.map(r => [r.createdAt, r.memberName, r.phone, r.description, r.amount, r.status, r.relatedReceiptNo||'']);
-    const total = rxList.reduce((s,r)=>s+Number(r.amount||0),0);
+    const total = sumPaise(rxList.filter(r=>r.status==='pending'))/100;
     const summary = [[''],['--- SUMMARY ---'],['Total Dues','','','',total]];
     _csvDownload(`musclelab_dues_${todayStr()}.csv`, heads, rows, summary);
 
@@ -3269,7 +3232,6 @@ function renderDuesPage() {
           ${canCollect ? `<button class="btn btn-success btn-sm" onclick="openCollectModal('${actionId(r.id)}')">&#128176; Collect</button>` : '<span class="badge badge-gray" style="font-size:11px">View only</span>'}
           ${r.relatedPayId ? `<button class="btn btn-icon btn-sm" title="View Invoice" onclick="openInvoiceModal('${actionId(r.relatedPayId)}')">&#129534;</button>` : ''}
           <button class="btn btn-whatsapp btn-sm" onclick="sendWA_due('${actionId(r.id)}')">&#128172; Remind</button>
-          ${hasAccess('admin') ? `<button class="btn btn-icon btn-sm" onclick="deleteReceivable('${actionId(r.id)}')" style="color:var(--danger)">&#128465;</button>` : ''}
         </div></td>
       </tr>`).join('')}
       </tbody>
@@ -3280,7 +3242,7 @@ function getLastPaymentId(memberId) {
   const pays = S.payments.filter(p => p.memberId === memberId)
     .sort((a,b) => String(a.date).localeCompare(String(b.date)) || String(a.receiptNo).localeCompare(String(b.receiptNo)));
   if (!pays.length) return null;
-  return pays.reduce((a,b) => (a.date||'') >= (b.date||'') ? a : b).id;
+  return pays[pays.length-1].id;
 }
 
 function renderReceivables() {
@@ -3306,7 +3268,6 @@ function renderReceivables() {
           <button class="btn btn-success btn-sm" onclick="openCollectModal('${actionId(r.id)}')">💰 Collect</button>
           ${r.relatedPayId ? `<button class="btn btn-icon btn-sm" title="View Invoice" onclick="openInvoiceModal('${actionId(r.relatedPayId)}')">🧾</button>` : ''}
           <button class="btn btn-whatsapp btn-sm" onclick="sendWA_due('${actionId(r.id)}')">💬</button>
-          ${hasAccess('admin') ? `<button class="btn btn-icon btn-sm" onclick="deleteReceivable('${actionId(r.id)}')" style="color:var(--danger)">🗑️</button>` : ''}
         </div></td>
       </tr>`).join('')}</tbody>
     </table>`;
@@ -3316,9 +3277,10 @@ function openCollectModal(rxId) {
   _collectRxId = rxId;
   const rx = S.receivables.find(r => r.id === rxId);
   if (!rx) return;
+  S.collectQuote = {amount:rx.amount,last:rx.lastCollectionId || '',id:rxId};
   document.getElementById('collectInfo').innerHTML =
-    `<strong>${rx.memberName}</strong> &nbsp;·&nbsp; ${rx.phone}<br>
-     <span style="color:var(--text2)">${rx.description}</span><br>
+    `<strong>${escapeHTML(rx.memberName)}</strong> &nbsp;·&nbsp; ${escapeHTML(rx.phone)}<br>
+     <span style="color:var(--text2)">${escapeHTML(rx.description)}</span><br>
      <strong style="color:var(--warning)">${fmtMoney(rx.amount)} outstanding</strong>`;
   document.getElementById('collectAmt').value = rx.amount;
   document.getElementById('collectMode').value = 'Cash';
@@ -3333,6 +3295,7 @@ async function saveCollect() {
   if (_financialWriteInProgress) return;
   const rxId = _collectRxId;
   if (!rxId) return;
+  const quote = S.collectQuote;
   const date = document.getElementById('collectDate').value;
   if (!date) { toast('Select date','error'); return; }
   _financialWriteInProgress = true;
@@ -3351,15 +3314,19 @@ async function saveCollect() {
       const rx = { ...snapshot.data(), id: rxId };
       if (rx.status !== 'pending') throw new Error('This due has already been settled');
       const balance = moneyPaise(rx.amount, 'Outstanding balance');
+      if (!quote || quote.id !== rxId || balance !== moneyPaise(quote.amount,'Quoted balance') ||
+          quote.last !== (rx.lastCollectionId || '')) throw new Error('Balance changed. Reopen Dues to review the latest collection.');
+      if (rx.createdAt && date < rx.createdAt) throw new Error('Collection cannot predate the due');
       if (paid > balance) throw new Error('Collection cannot exceed the current outstanding balance');
       const receipt = await readAvailableReceipt(tx, firstNo);
       const payment = { ...receipt, memberId: rx.memberId, memberName: rx.memberName,
         amount: paid / 100, mode, planId: '', planName: '', date, expiryDate: '',
+        balanceBefore: balance/100, balanceAfter: (balance-paid)/100,
         relatedReceivableId: rxId, relatedPayId: rx.relatedPayId || '',
         note: 'Due collection: ' + rx.description + (note ? ' · ' + note : '') };
       const remaining = (balance - paid) / 100;
       const updates = remaining === 0
-        ? { amount: 0, status: 'collected', collectedAt: todayStr() }
+        ? { amount: 0, status: 'collected', collectedAt: date }
         : { amount: remaining };
       if (!sessionIsCurrent(generation)) throw new Error('Session changed');
       tx.set(doc(db, 'payments', payment.id), recordData(payment));
@@ -3368,6 +3335,7 @@ async function saveCollect() {
       return { payment, rx: { ...rx, ...updates } };
     });
     if (!sessionIsCurrent(generation)) return;
+    _collectRxId = S.collectQuote = null;
     upsertLocal(S.payments, result.payment);
     upsertLocal(S.receivables, result.rx);
     if (result.rx.amount === 0) toast('Due fully collected! Receipt ' + result.payment.receiptNo, 'success');
@@ -3384,21 +3352,7 @@ async function saveCollect() {
   }
 }
 
-function deleteReceivable(id) {
-  confirm2('Remove Due', 'Remove this pending due record?', async () => {
-    showLoader(true);
-    try {
-      await fsDelete('receivables', id);
-      S.receivables = S.receivables.filter(r => r.id !== id);
-      toast('Due removed','success');
-      renderReceivables();
-    } catch(e) {
-      toast('Error: ' + e.message, 'error');
-    } finally {
-      showLoader(false);
-    }
-  });
-}
+
 
 // ─────────────────────────────────────────────────────────────────
 //  ENQUIRIES
@@ -3750,14 +3704,14 @@ function openInvoiceModal(payId) {
 
   // Look up pending due for this payment (if any)
   const rx = S.receivables.find(r => r.relatedPayId === payId && r.status === 'pending');
-  const amtDue = rx ? rx.amount : 0;
+  const amtDue = p.balanceAfter ?? p.dueAtSale ?? rx?.amount ?? 0;
 
   document.getElementById('invoiceBody').innerHTML = buildInvoiceHTML(p, m, gs, gymName, amtDue);
   openModal('invoiceModal');
 }
 
 function buildInvoiceHTML(p, m, gs, gymName, amtDue) {
-  const planAmt = p.planPrice ?? ((p.amount || 0) + (amtDue || 0));
+  const planAmt = p.balanceBefore ?? p.planPrice ?? (Number(p.amount||0) + Number(amtDue||0));
   const paid    = p.amount || 0;
   const due     = amtDue || 0;
   const INR     = n => '&#8377;' + Number(n).toLocaleString('en-IN');
@@ -3782,7 +3736,7 @@ function buildInvoiceHTML(p, m, gs, gymName, amtDue) {
   const dateRange = p.expiryDate ? '<div style="font-size:10px;color:#ccc;margin-top:3px">' + fmtDate(validFrom) + ' &mdash; ' + fmtDate(p.expiryDate) + '</div>' : '';
   const sigHtml   = gs.signature ? '<div style="font-size:13px;font-style:italic;color:#333;padding-top:10px">'                 + escapeHTML(gs.signature) + '</div>' : '';
   const dueBlock  = due > 0
-    ? '<div style="display:flex;justify-content:space-between;align-items:center;padding:12px 18px;background:#fff8f0;border-radius:6px;margin-bottom:8px;border:1px solid rgba(234,88,12,0.2)"><div><div style="font-size:10px;font-weight:700;color:#ea580c;letter-spacing:1px">BALANCE DUE</div><div style="font-size:10px;color:#fed7aa;margin-top:2px">Pending collection</div></div><div style="font-size:22px;font-weight:900;color:#ea580c">' + INR(due) + '</div></div>'
+    ? '<div style="display:flex;justify-content:space-between;align-items:center;padding:12px 18px;background:#fff8f0;border-radius:6px;margin-bottom:8px;border:1px solid rgba(234,88,12,0.2)"><div><div style="font-size:10px;font-weight:700;color:#ea580c;letter-spacing:1px">BALANCE DUE</div><div style="font-size:10px;color:#fed7aa;margin-top:2px">At time of payment</div></div><div style="font-size:22px;font-weight:900;color:#ea580c">' + INR(due) + '</div></div>'
     : '';
 
   return `
@@ -3856,7 +3810,7 @@ function buildInvoiceHTML(p, m, gs, gymName, amtDue) {
           <tbody>
             <tr style="border-bottom:1px solid #f2f2f2">
               <td style="padding:18px 0">
-                <div style="font-size:14px;font-weight:700;color:#0a0a0a">${escapeHTML(p.planName || 'Gym Membership')}</div>
+                <div style="font-size:14px;font-weight:700;color:#0a0a0a">${escapeHTML(p.planName || (p.relatedReceivableId ? 'Due collection' : 'Gym Membership'))}</div>
                 ${noteHtml}${dateRange}
               </td>
               <td style="padding:18px 0;text-align:right;font-size:15px;font-weight:700;color:#0a0a0a;vertical-align:top">${INR(planAmt)}</td>
@@ -3876,8 +3830,8 @@ function buildInvoiceHTML(p, m, gs, gymName, amtDue) {
           ${p.discountAmount ? '<div style="color:#333">Discount ' + INR(p.discountAmount) + '</div>' : ''}
           ${dueBlock}
           <div style="display:flex;justify-content:space-between;align-items:center;padding:14px 18px;background:#0a0a0a;border-radius:6px;margin-top:4px">
-            <div style="font-size:10px;font-weight:700;color:rgba(255,255,255,0.5);letter-spacing:1px;text-transform:uppercase">Total Plan Value</div>
-            <div style="font-size:24px;font-weight:900;color:#ffffff">${INR(planAmt)}</div>
+            <div style="font-size:10px;font-weight:700;color:rgba(255,255,255,0.5);letter-spacing:1px;text-transform:uppercase">${p.relatedReceivableId ? (p.balanceBefore == null ? 'Collection' : 'Previous balance') : 'Net plan value'}</div>
+            <div style="font-size:24px;font-weight:900;color:#ffffff">${INR((Math.round(planAmt*100)-Math.round((p.discountAmount||0)*100))/100)}</div>
           </div>
         </div>
 
@@ -3970,7 +3924,7 @@ async function shareInvoiceWA() {
   const m      = getMember(p.memberId);
   const phone  = m ? m.phone : (p.phone || '');
   const rx     = S.receivables.find(r => r.relatedPayId === p.id && r.status === 'pending');
-  const due    = rx ? rx.amount : 0;
+  const due = p.balanceAfter ?? p.dueAtSale ?? rx?.amount ?? 0;
 
   // Pre-build the text receipt message (sent alongside the image)
   const msg =
@@ -3987,8 +3941,10 @@ async function shareInvoiceWA() {
     (p.expiryDate ? `*Valid Till:* ${fmtDate(p.expiryDate)}\n` : '') +
     `*Mode:* ${p.mode}\n` +
     `━━━━━━━━━━━━━━━━━━━━\n` +
+    (p.relatedReceivableId ? 'Due collection\n' : '') +
+    (p.discountAmount ? '*Discount* ' + fmtMoney(p.discountAmount) + '\n' : '') +
     `*Amount Paid:* ₹${Number(p.amount).toLocaleString('en-IN')}\n` +
-    (due > 0 ? `*Balance Due:* ₹${Number(due).toLocaleString('en-IN')}\n` : '') +
+    (due > 0 ? `*Balance after payment:* ₹${Number(due).toLocaleString('en-IN')}\n` : '') +
     `━━━━━━━━━━━━━━━━━━━━\n` +
     `${S.gymSettings.tagline || 'Thank you for choosing us!'}\n` +
     `📞 ${getGymPhone()}`;
@@ -4055,7 +4011,7 @@ function sendWA_receipt(payId) {
   const validity = p.expiryDate
     ? ` Valid${p.validFrom ? ' from ' + fmtDate(p.validFrom) : ''} till ${fmtDate(p.expiryDate)}.` : '';
   openWA(m.phone,
-    `Hi ${m.name}! Payment of ₹${p.amount} received for ${p.planName||'membership'} on ${fmtDate(p.date)}.${validity} Thank you! — ${getGymName()} (☎️ ${getGymPhone()})`
+    `Hi ${m.name}! Receipt ${p.receiptNo}. Payment of ₹${p.amount} received for ${p.planName||(p.relatedReceivableId?'due collection':'membership')} on ${fmtDate(p.date)}.${validity}${p.discountAmount ? ' Discount ' + fmtMoney(p.discountAmount) + '.' : ''}${(p.balanceAfter ?? p.dueAtSale) != null ? ' Balance after payment ' + fmtMoney(p.balanceAfter ?? p.dueAtSale) + '.' : ''} Thank you! — ${getGymName()} (☎️ ${getGymPhone()})`
   );
 }
 
@@ -4361,6 +4317,7 @@ function renderPersonalTraining() {
 function openPTModal() {
   document.getElementById('ptMemberName').value  = '';
   document.getElementById('ptTrainerName').value = '';
+  document.getElementById('ptMode').value = 'Cash';
   document.getElementById('ptAmount').value      = '';
   document.getElementById('ptSessions').value    = '';
   document.getElementById('ptDate').value        = todayStr();
@@ -4391,8 +4348,11 @@ async function savePT() {
   if (!amount || amount <= 0) { toast('Enter valid amount', 'error'); return; }
   if (!date)                  { toast('Select date', 'error'); return; }
 
+  if (_financialWriteInProgress) return;
+  try { moneyPaise(amount,'Amount'); } catch(e) { return toast(e.message,'error'); }
+  _financialWriteInProgress = true;
   const record = {
-    id: uid('pt'), memberName, trainerName, amount, sessions, date, note,
+    id: uid('pt'), mode:document.getElementById('ptMode').value, memberName, trainerName, amount, sessions, date, note,
     addedBy: currentUserName, createdAt: todayStr(),
   };
   showLoader(true);
@@ -4406,7 +4366,7 @@ async function savePT() {
   } catch(e) {
     if (sessionIsCurrent(generation)) toast('Error saving record: ' + e.message, 'error');
   } finally {
-    if (sessionIsCurrent(generation)) showLoader(false);
+    if (sessionIsCurrent(generation)) { _financialWriteInProgress = false; showLoader(false); }
   }
 }
 
@@ -4550,6 +4510,7 @@ function openExpenseModal() {
 }
 
 async function saveExpense() {
+  const generation = authGeneration;
   const description = document.getElementById('expDescription').value.trim();
   const amount      = parseFloat(document.getElementById('expAmount').value);
   const date        = document.getElementById('expDate').value;
@@ -4558,22 +4519,27 @@ async function saveExpense() {
   if (!amount || amount <= 0) { toast('Enter valid amount', 'error'); return; }
   if (!date)                  { toast('Select date', 'error'); return; }
 
+  if (_financialWriteInProgress) return;
+  try { moneyPaise(amount,'Amount'); } catch(e) { return toast(e.message,'error'); }
+  _financialWriteInProgress = true;
   const record = {
     id: uid('exp'), description, amount, date,
     addedBy: currentUserName, addedByUid: currentUser.uid, createdAt: todayStr(),
   };
   showLoader(true);
   try {
-    S.expenses.push(record);
+
     await fsSet('expenses', record.id, record);
+    if (!sessionIsCurrent(generation)) return;
+    upsertLocal(S.expenses,record);
     closeModal('expenseModal');
     toast('Expense recorded!', 'success');
     renderExpenses();
   } catch(e) {
     toast('Error saving expense: ' + e.message, 'error');
-    S.expenses = S.expenses.filter(ex => ex.id !== record.id);
+
   } finally {
-    showLoader(false);
+    if (sessionIsCurrent(generation)) { _financialWriteInProgress = false; showLoader(false); }
   }
 }
 
@@ -4623,7 +4589,7 @@ exposeActions('desk', {
   renderPersonalTraining, openPTModal, savePT
 });
 exposeActions('admin', {
-  deleteMember, deletePayment, deleteReceivable, deleteEnquiry, deletePT,
+  deleteMember, deleteEnquiry, deletePT,
   openPlanModal, savePlan, togglePlan, exportCSV,
   renderReports, setReportTab, renderReport, exportReport, rptPrevMonth, rptNextMonth, rptThisMonth,
   openStaffModal, saveStaff, deleteStaff,

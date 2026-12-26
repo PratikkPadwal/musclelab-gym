@@ -231,8 +231,8 @@ test('reception gets desk access, no administrative screens, salaries, exports, 
     await assertFails(setDoc(doc(db,path), {name:'Test'}));
   }
   await assertFails(updateDoc(doc(db,'personalTraining/pt1'),{trainerUid:'coach'}));
-  for (const fn of ['deleteMember','togglePlan','savePlan','deleteEnquiry','deleteReceivable','deletePT',
-    'deletePayment','createAppUser','editUserRole','exportReport','exportCSV','openAssignment']) await w[fn]('pt1');
+  for (const fn of ['deleteMember','togglePlan','savePlan','deleteEnquiry','deletePT',
+    'createAppUser','editUserRole','exportReport','exportCSV','openAssignment']) await w[fn]('pt1');
   assert.equal(w.document.querySelector('.modal-overlay.active'),null);
   assert.equal(el('payDue').readOnly,true);
   assert.equal(el('mPayDue').readOnly,true);
@@ -277,7 +277,7 @@ test('the app can register, renew, edit contacts and collect dues at reception u
   assert.equal((await read(db,'members/ML001')).data().phone,'2222222222');
   for (const amount of [100,300]) {
     w.openCollectModal(member.membershipDueId);
-    el('collectAmt').value=String(amount);
+    el('collectAmt').value=String(amount);el('collectDate').value='2027-01-03';
     await w.saveCollect();
     assert.equal(el('collectModal').classList.contains('active'),false,el('toastContainer').textContent);
   }
@@ -342,7 +342,7 @@ test('role changes preserve revoked status and legacy admin access without grant
 
 test('sign-in does not invent dues from today’s prices for older receipts', async t => {
   const db = as('owner');
-  await setDoc(doc(db,'payments/legacy'), { planId:'month',memberId:'old',memberName:'Test',amount:750,receiptNo:'RCP0012' });
+  await env.withSecurityRulesDisabled(ctx=>setDoc(doc(ctx.firestore(),'payments/legacy'), { planId:'month',memberId:'old',memberName:'Test',amount:750,receiptNo:'RCP0012' }));
   for (const uid of ['front','owner']) {
     const app = await openApp(t,uid);
     assert.equal(app.visible(),true);
@@ -369,7 +369,7 @@ test('cash totals and export controls stay admin-only, desk records are displaye
 
 test('early renewal preview, receipts, profile and a second renewal agree on the new expiry',async t=>{
   const db=as('owner');
-  await seedMember(db,{name:'Client',phone:'1111111111',joinDate:'2026-12-16',
+  await seedMember(db,{membershipPaymentId:'',membershipDueId:'',initialDiscount:1000,name:'Client',phone:'1111111111',joinDate:'2026-12-16',
     planId:'month',planName:'Month',expiryDate:'2027-01-15'});
   await setDoc(doc(db,'plans/short'),{name:'Short',price:300,days:7});
   const {window:w,el}=await openApp(t,'front');
@@ -421,7 +421,7 @@ test('early renewal preview, receipts, profile and a second renewal agree on the
 
 test('two desks renewing from the same expiry create only one receipt and one extension',async t=>{
   const db=as('owner');
-  await seedMember(db,{name:'Client',phone:'1111111111',joinDate:'2027-01-01',
+  await seedMember(db,{membershipPaymentId:'',membershipDueId:'',initialDiscount:1000,name:'Client',phone:'1111111111',joinDate:'2027-01-01',
     planId:'month',planName:'Month',expiryDate:'2027-01-31'});
   const desks=await Promise.all([openApp(t,'owner'),openApp(t,'front')]);
   for(const {window:w,el} of desks) {
@@ -555,4 +555,57 @@ test('two desks cannot claim the same mobile with different IDs, even with count
   assert.equal(renewed.expiryDate,'2027-01-31',el('toastContainer').textContent);
   assert.equal((await getDocs(collection(a.db,'payments'))).size,2);
   await assertFails(updateDoc(doc(admin.db,'members',id),{expiryDate:'2030-01-01'}));
+});
+
+test('discount, partial collection, stale desk, PT and expense reconcile in admin report and CSV',async t=>{
+  let csv;
+  const owner=await openApp(t,'owner',{Blob,URL:{createObjectURL:b=>{csv=b;return 'blob:test'},revokeObjectURL(){}}});
+  const {window:w,el,db}=owner;
+  w.openMemberModal();
+  for(const [key,value] of Object.entries({Name:'Test',Phone:'9123456789',Plan:'month',JoinDate:'2027-04-01'}))
+    el('m'+key).value=value;
+  w.onMemberPlanChange();
+  el('mPayAmt').value='500.25';
+  w.updateMemberDue();
+  assert.equal(el('mPayDue').value,'499.75');
+  el('mPayDue').value='399.75';
+  await w.saveMember();
+  const member=(await read(db,'members/ML001')).data();
+  const id=member.membershipDueId;
+  const other=await openApp(t,'lead');
+  for(const a of [owner,other]){
+    a.window.openCollectModal(id);
+    a.el('collectDate').value='2027-04-03';
+    a.el('collectAmt').value='100.25';
+  }
+  await w.saveCollect();
+  await other.window.saveCollect();
+  assert.match(other.el('toastContainer').textContent,/Balance changed/);
+  const due=(await read(db,'receivables/'+id)).data();
+  assert.equal(due.amount,299.50);
+  await assertFails(deleteDoc(doc(db,'payments',member.membershipPaymentId)));
+  await assertFails(deleteDoc(doc(db,'receivables',id)));
+  w.openInvoiceModal(member.membershipPaymentId);
+  assert.match(el('invoiceBody').textContent,/399.75/);
+  assert.match(el('invoiceBody').textContent,/900/);
+  w.openInvoiceModal(due.lastCollectionId);
+  assert.match(el('invoiceBody').textContent,/299.5/);
+  w.openPTModal();
+  for(const [key,value] of Object.entries({MemberName:'Test',TrainerName:'Coach',Amount:'300',Date:'2027-04-03',Mode:'UPI'}))
+    el('pt'+key).value=value;
+  await Promise.all([w.savePT(),w.savePT()]);
+  w.openExpenseModal();
+  el('expDescription').value='Rent';
+  el('expAmount').value='200.10';
+  el('expDate').value='2027-04-04';
+  await Promise.all([w.saveExpense(),w.saveExpense()]);
+  w.navigate('reports');
+  el('rptMonth').value='2027-04';
+  w.renderReport();
+  assert.equal(el('rptTable').querySelectorAll('tbody tr').length,4,el('toastContainer').textContent);
+  assert.match(el('rptSummary').textContent,/700.4/);
+  w.HTMLAnchorElement.prototype.click=()=>{};
+  w.exportReport();
+  const text=await csv.text();
+  for(const entry of ['Total collection,,,,,900.5','Net cash flow,,,,,700.4','Discounts,,,,,100','UPI,,,,,300','Dues collected,,,,,100.25','Expense,-200.1']) assert.ok(text.includes(entry),text);
 });

@@ -59,11 +59,12 @@ service cloud.firestore {
       }
       allow read: if desk();
       allow create: if desk() && request.resource.data.keys().hasOnly(
-        ['memberName','trainerName','date','amount','sessions','note','addedBy','createdAt'])
+        ['memberName','trainerName','date','amount','sessions','note','addedBy','createdAt','mode'])
         && request.resource.data.memberName is string && request.resource.data.trainerName is string
         && request.resource.data.date is string && request.resource.data.sessions is int
         && request.resource.data.sessions >= 0 && request.resource.data.amount is number
-        && request.resource.data.amount > 0;
+        && money(request.resource.data.amount) && request.resource.data.amount > 0
+        && request.resource.data.mode in ['Cash','UPI','Card'];
       allow update: if admin() && changedOnly(['trainerUid'])
         && request.resource.data.trainerUid is string
         && (resource.data.get('trainerUid', '') == request.resource.data.trainerUid || oldAssignmentRemoved());
@@ -112,7 +113,7 @@ service cloud.firestore {
           && money(e.amount) && e.amount > 0;
       }
       allow read: if isRole(['admin','manager']);
-      allow create: if admin() || (isRole(['manager']) && validExpense(request.resource.data));
+      allow create: if isRole(['admin','manager']) && validExpense(request.resource.data);
       allow update, delete: if admin();
     }
     match /enquiries/{id} {
@@ -163,12 +164,14 @@ service cloud.firestore {
           && pay.expiryDate == member.expiryDate && newBalance(member, pay.dueAtSale);
       }
       function registration(member) {
+        let discount = member.get('initialDiscount',0);
         return member.membershipPaymentId == ''
-          ? newBalance(member, planPrice(member.planId))
-          : newSale(member);
+          ? money(discount) && newBalance(member, (paise(planPrice(member.planId)) - paise(discount)) / 100.0)
+          : discount == 0 && newSale(member);
       }
       allow read: if desk();
-      allow create: if desk() && reserved() && activePlan(request.resource.data.planId) && (admin() || registration(request.resource.data));
+      allow create: if desk() && reserved() && activePlan(request.resource.data.planId) && (admin() || !('initialDiscount' in request.resource.data))
+        && registration(request.resource.data);
       allow update: if desk() && (
         (changedOnly(['name','phone','email','dob','gender','address','emergency','photo'])
           && (request.resource.data.phone == resource.data.get('phone','') || (reserved() && released())))
@@ -181,23 +184,24 @@ service cloud.firestore {
       function validSale(p) {
         let member = getAfter(memberPath(p.memberId)).data;
         return member.membershipPaymentId == id && member.planId == p.planId
-          && p.discountAmount == 0 && money(p.dueAtSale) && p.planPrice == planPrice(p.planId)
-          && paise(p.amount) + paise(p.dueAtSale) == paise(p.planPrice);
+          && money(p.discountAmount) && (p.discountAmount == 0 || admin()) && money(p.dueAtSale) && p.planPrice == planPrice(p.planId)
+          && paise(p.amount) + paise(p.dueAtSale) + paise(p.discountAmount) == paise(p.planPrice);
       }
       function validCollection(p) {
         let rx = getAfter(duePath(p.relatedReceivableId)).data;
-        return rx.lastCollectionId == id && rx.memberId == p.memberId
+        return p.balanceBefore == get(duePath(p.relatedReceivableId)).data.amount
+          && p.balanceAfter == rx.amount && rx.lastCollectionId == id && rx.memberId == p.memberId
           && get(duePath(p.relatedReceivableId)).data.status == 'pending'
           && paise(get(duePath(p.relatedReceivableId)).data.amount) == paise(rx.amount) + paise(p.amount);
       }
       allow read: if desk();
-      allow create: if admin() || (reception() && id == 'pay_' + request.resource.data.receiptNo
+      allow create: if (desk() && id == 'pay_' + request.resource.data.receiptNo
         && request.resource.data.receiptNo.matches('[A-Z]{1,8}[0-9]{4,}')
         && money(request.resource.data.amount) && request.resource.data.amount > 0
         && request.resource.data.mode in ['Cash','Card','UPI']
         && (request.resource.data.planId == ''
             ? validCollection(request.resource.data) : validSale(request.resource.data)));
-      allow update, delete: if admin();
+      // Posted receipts are immutable. Removing one would orphan its membership or due.
     }
 
     match /receivables/{id} {
@@ -216,9 +220,8 @@ service cloud.firestore {
           && ((rx.amount == 0 && rx.status == 'collected') || (rx.amount > 0 && rx.status == 'pending'));
       }
       allow read: if desk();
-      allow create: if admin() || (reception() && validOpening(request.resource.data));
-      allow update: if admin() || (reception() && validCollection(request.resource.data));
-      allow delete: if admin();
+      allow create: if desk() && validOpening(request.resource.data);
+      allow update: if desk() && validCollection(request.resource.data);
     }
     // Unlisted paths and operations are denied by default.
   }

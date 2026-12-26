@@ -14,7 +14,7 @@ const code = names.map(name => {
 function setup({role='admin',existing=true,expiry='2027-01-31',days=30, fields={}, extra={}, fail=false, repeat=false}={}) {
   const plan = {id:'p1',name:'Monthly',price:1000,days};
   const member = {id:'ML001',name:'Existing',phone:'123',planId:'p1',expiryDate:expiry};
-  const S = {members: existing?[member]:[],plans:[plan],payments:[],receivables:[],editMemberId:null};
+  const S = {collectQuote:{id:'rx1',amount:400,last:''},members: existing?[member]:[],plans:[plan],payments:[],receivables:[],editMemberId:null};
   const initial = {'plans/p1':{...plan}, ...(existing?{'members/ML001':{...member}}:{}), ...extra};
   const data = new Map(Object.entries(structuredClone(initial)));
   const values = {mId:'ML002',mName:'Test',mPhone:'9876543210',mJoinDate:'2027-01-01',mPlan:'p1',
@@ -191,4 +191,12 @@ test('a due collection never extends the original membership',async()=>{
   assert.deepEqual(x.data.get('members/ML001'),before);
   assert.equal(x.S.payments[0].expiryDate,'');
   assert.equal(x.S.payments[0].validFrom,undefined);
+});
+
+test('unpaid admission records the admin discount separately from the pending due',async()=>{
+  const x=setup({fields:{mPayAmt:'0',mPayDue:'700'}});
+  await x.call('saveMember');
+  assert.equal(x.data.get('members/ML002').initialDiscount,300);
+  assert.equal(by(x,'payments').length,0);
+  assert.equal(by(x,'receivables')[0][1].amount,700);
 });
