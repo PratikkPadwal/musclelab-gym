@@ -231,7 +231,7 @@ test('reception gets desk access, no administrative screens, salaries, exports, 
     await assertFails(setDoc(doc(db,path), {name:'Test'}));
   }
   await assertFails(updateDoc(doc(db,'personalTraining/pt1'),{trainerUid:'coach'}));
-  for (const fn of ['deleteMember','deletePlan','deleteEnquiry','deleteReceivable','deletePT',
+  for (const fn of ['deleteMember','togglePlan','savePlan','deleteEnquiry','deleteReceivable','deletePT',
     'deletePayment','createAppUser','editUserRole','exportReport','exportCSV','openAssignment']) await w[fn]('pt1');
   assert.equal(w.document.querySelector('.modal-overlay.active'),null);
   assert.equal(el('payDue').readOnly,true);
@@ -460,4 +460,55 @@ test('manager gets desk and expense entry but no expense revisions or admin tool
   await assertFails(getDocs(collection(db,'staff')));
   await assertFails(deleteDoc(doc(db,'personalTraining/pt1')));
   await assertSucceeds(deleteDoc(doc(as('owner'),saved.ref.path)));
+});
+
+test('admin package lifecycle, duplicate prevention and inactive sale protection', async t=>{
+  const {window:w,el,db}=await openApp(t,'owner');
+  const add=async name=>{
+    w.openPlanModal();
+    el('pName').value=name;
+    el('pDays').value='45';
+    el('pPrice').value='1250.50';
+    await w.savePlan();
+  };
+  await add('Flex Pass');
+  await add(' FLEX   pass ');
+  const plans=await getDocs(collection(db,'plans'));
+  assert.equal(plans.size,2,el('toastContainer').textContent);
+  const ref=plans.docs.find(p=>p.id!=='month').ref;
+  for(const patch of [{days:0},{days:1.2},{price:0},{price:42.003}]) await assertFails(updateDoc(ref,patch));
+  await assertFails(deleteDoc(ref));
+  await w.togglePlan(ref.id);
+  assert.equal((await getDoc(ref)).data().active,false);
+  const desk=await openApp(t,'lead');
+  desk.window.openMemberModal();
+  desk.window.openPaymentModal();
+  for(const id of ['mPlan','payPlan']) assert.ok(!desk.el(id).textContent.includes('Flex'));
+  await assertFails(setDoc(doc(desk.db,'members/test'),{planId:ref.id,membershipPaymentId:'',membershipDueId:''}));
+  await w.togglePlan(ref.id);
+  assert.equal((await getDoc(ref)).data().active,true);
+});
+
+test('settings persist and custom receipts work for reception without changing old prices',async t=>{
+  const owner=await openApp(t,'owner');
+  owner.window.navigate('settings');
+  for(const [key,value] of Object.entries({Prefix:'ml',Start:101,Reminder:14,Terms:'Keep this receipt.'}))
+    owner.el('settings'+key).value=value;
+  await owner.window.saveGymSettings();
+  const gs=(await read(owner.db,'settings/gym')).data();
+  assert.equal(gs.prefix,'ML',owner.el('toastContainer').textContent);
+  assert.equal(gs.reminderDays,14);
+  await assertFails(updateDoc(doc(owner.db,'settings/gym'),{prefix:'bad!'}));
+  const {window:w,el,db}=await openApp(t,'front');
+  w.openMemberModal();
+  for(const [key,value] of Object.entries({Name:'Test',Phone:'1111111111',Plan:'month',JoinDate:'2027-01-01'}))
+    el('m'+key).value=value;
+  w.onMemberPlanChange();
+  await w.saveMember();
+  const path='payments/pay_ML0101';
+  assert.ok((await read(db,path)).exists(),el('toastContainer').textContent);
+  await updateDoc(doc(owner.db,'plans/month'),{price:1500,active:false});
+  assert.equal((await read(db,path)).data().planPrice,1000);
+  w.openInvoiceModal('pay_ML0101');
+  assert.match(el('invoiceBody').textContent,/Keep this receipt/);
 });

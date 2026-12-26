@@ -72,11 +72,31 @@ service cloud.firestore {
 
     match /settings/gym {
       allow get: if desk();
-      allow write: if admin();
+      function validSettings(g) {
+        return g.name is string && g.name.size() > 0
+          && g.get('prefix','RCP').matches('[A-Z]{1,8}')
+          && g.get('firstNumber',1) is int && g.get('firstNumber',1) > 0 && g.get('firstNumber',1) <= 999999999
+          && g.get('reminderDays',7) is int && g.get('reminderDays',7) >= 0 && g.get('reminderDays',7) <= 365
+          && g.get('terms','') is string && g.get('terms','').size() <= 1200
+          && g.get('logo','') is string && g.get('logo','').size() <= 205000;
+      }
+      allow create, update: if admin() && validSettings(request.resource.data);
+    }
+    match /settings/planNames {
+      allow get, create, update: if admin();
+    }
+    function activePlan(id) {
+      let plan = get(/databases/$(database)/documents/plans/$(id)).data;
+      return plan.get('active',true) == true && plan.price > 0 && plan.days > 0;
     }
     match /plans/{id} {
+      function validPlan(p) {
+        return p.name is string && p.name.size() <= 100 && p.name.matches('.*[^ ].*')
+          && p.days is int && p.days > 0 && p.days <= 36500
+          && p.get('active',true) is bool && money(p.price) && p.price > 0;
+      }
       allow read: if desk();
-      allow write: if admin();
+      allow create, update: if admin() && validPlan(request.resource.data);
     }
     match /staff/{id} {
       allow read, write: if admin();
@@ -130,11 +150,11 @@ service cloud.firestore {
           : newSale(member);
       }
       allow read: if desk();
-      allow create: if admin() || (reception() && registration(request.resource.data));
-      allow update: if admin() || (reception() && (
+      allow create: if desk() && activePlan(request.resource.data.planId) && (admin() || registration(request.resource.data));
+      allow update: if (admin() && (changedOnly(['name','phone','email','dob','gender','address','emergency','photo']) || activePlan(request.resource.data.planId))) || (reception() && (
         changedOnly(['name','phone','email','dob','gender','address','emergency','photo'])
         || (changedOnly(['planId','planName','expiryDate','membershipPaymentId','membershipDueId'])
-          && request.resource.data.membershipPaymentId != '' && newSale(request.resource.data))));
+          && activePlan(request.resource.data.planId) && request.resource.data.membershipPaymentId != '' && newSale(request.resource.data))));
       allow delete: if admin();
     }
 
@@ -153,7 +173,7 @@ service cloud.firestore {
       }
       allow read: if desk();
       allow create: if admin() || (reception() && id == 'pay_' + request.resource.data.receiptNo
-        && request.resource.data.receiptNo.matches('RCP[0-9]+')
+        && request.resource.data.receiptNo.matches('[A-Z]{1,8}[0-9]{4,}')
         && money(request.resource.data.amount) && request.resource.data.amount > 0
         && request.resource.data.mode in ['Cash','Card','UPI']
         && (request.resource.data.planId == ''

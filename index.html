@@ -612,7 +612,7 @@
           <div>
             <div class="card">
               <div class="section-header">
-                <div class="section-title">⚠️ Expiring This Week</div>
+                <div class="section-title">⚠️ Expiring Soon</div>
                 <span id="expiringBadge" class="badge badge-orange">0</span>
               </div>
               <div id="expiringList" class="expiry-list"></div>
@@ -913,6 +913,12 @@
               <label>Authorized By / Signature</label>
               <input type="text" id="settingsSignature" placeholder="e.g. Owner Name or Manager">
             </div>
+            <div class="form-group"><label for="settingsPrefix">Receipt prefix (1–8 letters)</label><input id="settingsPrefix" maxlength="8" type="text"></div>
+            <div class="form-group"><label for="settingsStart">Starting number (continues after existing receipts)</label><input id="settingsStart" type="number" min="1" max="999999999"></div>
+            <div class="form-group"><label for="settingsReminder">Dashboard expiry warning (days ahead)</label><input id="settingsReminder" type="number" min="0" max="365"></div>
+            <div class="form-group"><label for="settingsTerms">Receipt terms and conditions</label><textarea id="settingsTerms" maxlength="1200" rows="3"></textarea></div>
+            <div class="form-group"><label for="settingsLogo">Receipt logo (PNG or JPEG, up to 150 KB)</label><input id="settingsLogo" type="file" accept="image/png,image/jpeg">
+              <label><input type="checkbox" id="resetLogo"> Restore default logo</label></div>
           </div>
           <button class="btn btn-primary" onclick="saveGymSettings()" style="margin-top:4px">💾 Save Settings</button>
           <p style="font-size:11px;color:var(--text2);margin-top:8px">ℹ️ These settings sync across all devices.</p>
@@ -1058,7 +1064,7 @@
     <div class="modal-body">
       <div class="form-group"><label>Plan Name *</label><input type="text" id="pName" placeholder="e.g. Monthly, Quarterly"></div>
       <div class="form-group"><label>Duration (Days) *</label><input type="number" id="pDays" placeholder="e.g. 30" min="1"></div>
-      <div class="form-group"><label>Price (₹) *</label><input type="number" id="pPrice" placeholder="Enter price" min="0"></div>
+      <div class="form-group"><label>Price (₹) *</label><input type="number" id="pPrice" placeholder="Enter price" min="0.01" step="0.01"></div>
       <div class="form-group"><label>Description</label><textarea id="pDesc" placeholder="Optional description"></textarea></div>
     </div>
     <div class="modal-footer">
@@ -1541,22 +1547,9 @@ async function load(stillCurrent) {
   }
 }
 
-// Never reconstruct old balances from today's plan price on sign-in.
-async function initDefaults() {
-  if (hasAccess('admin') && S.plans.length === 0) {
-    const defaults = [
-      { id: uid('plan'), name: 'Monthly',     days: 30,  price: 1000, desc: 'Full access for 1 month' },
-      { id: uid('plan'), name: 'Quarterly',   days: 90,  price: 2500, desc: 'Full access for 3 months' },
-      { id: uid('plan'), name: 'Half Yearly', days: 180, price: 4500, desc: 'Full access for 6 months' },
-      { id: uid('plan'), name: 'Annual',      days: 365, price: 8000, desc: 'Full access for 1 year' },
-    ];
-    S.plans = defaults;
-    try {
-      await Promise.all(defaults.map(p => fsSet('plans', p.id, p)));
-    } catch(e) {
-      toast('Error saving default plans: ' + e.message, 'error');
-    }
-  }
+// Empty catalogues stay empty until an admin sets real prices.
+function initDefaults() {
+  S.gymSettings = { prefix:'RCP', firstNumber:1, reminderDays:7, ...S.gymSettings };
 }
 
 // ─────────────────────────────────────────────────────────────────
@@ -1629,7 +1622,7 @@ function getMemberStatus(expiryDate) {
   const today = todayStr();
   if (expiryDate < today) return 'Expired';
   const diff = Math.ceil((new Date(expiryDate) - new Date(today)) / 86400000);
-  return diff <= 7 ? 'Expiring' : 'Active';
+  return diff <= (S.gymSettings.reminderDays ?? 7) ? 'Expiring' : 'Active';
 }
 
 function statusBadge(st) {
@@ -1648,8 +1641,13 @@ function nextMemberId() {
 }
 
 function nextReceiptNo() {
-  const nums = S.payments.map(p => parseInt((p.receiptNo||'').replace('RCP','')) || 0);
-  return 'RCP' + String((nums.length ? Math.max(...nums) : 0) + 1).padStart(4,'0');
+  const prefix = S.gymSettings?.prefix || 'RCP';
+  let next = S.gymSettings?.firstNumber || 1;
+  for (const p of S.payments) {
+    const match = /^([A-Z]+)([0-9]+)$/.exec(p.receiptNo);
+    if (match && match[1] === prefix) next = Math.max(next, Number(match[2]) + 1);
+  }
+  return prefix + String(next).padStart(4,'0');
 }
 
 // ── Payment integrity helpers ────────────────────────────────────
@@ -1695,7 +1693,8 @@ async function readSalePlan(tx, planId, displayedPlan) {
   const snapshot = await tx.get(doc(db, 'plans', planId));
   if (!snapshot.exists() || !displayedPlan) throw new Error('Select a valid plan');
   const plan = snapshot.data();
-  if (moneyPaise(plan.price, 'Plan price') !== moneyPaise(displayedPlan.price, 'Plan price') ||
+  if (plan.active === false || !(plan.price > 0)) throw new Error('Plan unavailable. Select another plan');
+  if (plan.name !== displayedPlan.name || moneyPaise(plan.price, 'Plan price') !== moneyPaise(displayedPlan.price, 'Plan price') ||
       Number(plan.days) !== Number(displayedPlan.days)) {
     throw new Error('The plan changed. Reload the page and select it again before recording payment');
   }
@@ -1708,10 +1707,12 @@ async function readSalePlan(tx, planId, displayedPlan) {
 // New payments reserve their receipt-number-based document inside the same
 // transaction. Two concurrent clients cannot overwrite the same receipt.
 async function readAvailableReceipt(tx, firstNo) {
-  const start = Number(firstNo.slice(3));
+  const prefix = firstNo.match(/^[A-Z]{1,8}/)?.[0];
+  if (!prefix) throw new Error('Invalid receipt prefix');
+  const start = Number(firstNo.slice(prefix.length));
   if (!Number.isSafeInteger(start) || start < 1) throw new Error('Invalid receipt sequence');
   for (let offset = 0; offset < 100; offset++) {
-    const receiptNo = 'RCP' + String(start + offset).padStart(4, '0');
+    const receiptNo = prefix + String(start + offset).padStart(4, '0');
     const id = 'pay_' + receiptNo;
     const snapshot = await tx.get(doc(db, 'payments', id));
     if (!snapshot.exists()) return { id, receiptNo };
@@ -2064,10 +2065,18 @@ function previewPhoto(input, previewId) {
 //  DASHBOARD — real-time via onSnapshot
 // ─────────────────────────────────────────────────────────────────
 function setupDashboardListeners(stillCurrent) {
+  if (hasAccess('desk')) {
+    _dashUnsubs.push(onSnapshot(doc(db,'settings','gym'), snapshot => {
+      if (!stillCurrent() || snapshot.metadata.fromCache || snapshot.metadata.hasPendingWrites) return;
+      S.gymSettings = snapshot.data() || {};
+      if (document.getElementById('dashboardPage').classList.contains('active')) renderDashboard();
+    }, () => { if (stillCurrent()) toast('Reload to refresh gym settings','warning'); }));
+  }
   for (const [key, ref] of dataSources()) {
     _dashUnsubs.push(onSnapshot(ref, { includeMetadataChanges: true }, snap => {
       if (!stillCurrent() || snap.metadata.fromCache || snap.metadata.hasPendingWrites || !hasAccess(READ_ACCESS[key])) return;
       S[key] = rows(snap);
+      if (key === 'plans' && document.getElementById('plansPage').classList.contains('active')) renderPlans();
       if (canVisit('dashboard') && document.getElementById('dashboardPage').classList.contains('active')) {
         renderDashboard();
       }
@@ -2132,7 +2141,7 @@ function renderDashboard() {
     { icon:'👥', val: S.members.length,        label:'Total Members',       cls:'' },
     { icon:'💪', val: active + expiring,         label:'Active Members',      cls:'green' },
     ...(hasAccess('admin') ? [{ icon:'💰', val: fmtMoney(monthRev), label:'Revenue This Month', cls:'blue' }] : []),
-    { icon:'⏳', val: expiring,                  label:'Expiring This Week',  cls:'orange' },
+    { icon:'⏳', val: expiring,                  label:'Expiring Soon',  cls:'orange' },
     { icon:'⚠️', val: fmtMoney(S.receivables.filter(r=>r.status==='pending').reduce((s,r)=>s+Number(r.amount||0),0)), label:'Pending Dues',  cls:'orange' },
     { icon:'📋', val: newEnq,                    label:'New Enquiries',       cls:'purple' },
   ];
@@ -2179,7 +2188,7 @@ function renderDashboard() {
   // Expiring list
   document.getElementById('expiringBadge').textContent = expiringList.length;
   document.getElementById('expiringList').innerHTML = expiringList.length === 0
-    ? `<div style="color:var(--text2);font-size:13px;text-align:center;padding:18px">✅ No memberships expiring this week</div>`
+    ? `<div style="color:var(--text2);font-size:13px;text-align:center;padding:18px">✅ No memberships expiring in the reminder window</div>`
     : expiringList.map(m =>
         `<div class="expiry-item">
           <div>
@@ -2252,9 +2261,11 @@ function openMemberModal(memberId) {
   }
   document.getElementById('memberModalTitle').textContent = isEdit ? 'Edit Member' : 'Add New Member';
 
+  // Keep quoted terms stable until the registration transaction checks them.
+  S.admissionPlans = S.plans.map(p => ({...p}));
   // Populate plan dropdown
   document.getElementById('mPlan').innerHTML = '<option value="">Select a plan</option>' +
-    S.plans.map(p => `<option value="${escapeHTML(p.id)}">${escapeHTML(p.name)} — ${fmtMoney(p.price)}</option>`).join('');
+    S.plans.filter(p => p.active !== false || (isEdit && getMember(memberId)?.planId === p.id)).map(p => `<option value="${escapeHTML(p.id)}">${escapeHTML(p.name)} — ${fmtMoney(p.price)}</option>`).join('');
 
   // Reset photo
   const photo = document.getElementById('mPhoto');
@@ -2298,7 +2309,7 @@ function openMemberModal(memberId) {
 }
 
 function onMemberPlanChange() {
-  const plan = getPlan(document.getElementById('mPlan').value);
+  const plan = S.admissionPlans.find(p => p.id === document.getElementById('mPlan').value);
   if (plan && !S.editMemberId) {
     document.getElementById('mPayAmt').value = plan.price;
     document.getElementById('mPayDue').value = '0';
@@ -2306,7 +2317,7 @@ function onMemberPlanChange() {
 }
 
 function updateMemberDue() {
-  const plan = getPlan(document.getElementById('mPlan').value);
+  const plan = S.admissionPlans.find(p => p.id === document.getElementById('mPlan').value);
   if (!plan || S.editMemberId) return;
   const paid = parseFloat(document.getElementById('mPayAmt').value || 0) || 0;
   const due  = Math.max(0, plan.price - paid);
@@ -2322,7 +2333,7 @@ async function saveMember() {
   const joinDate = document.getElementById('mJoinDate').value;
   const planId = document.getElementById('mPlan').value;
   const editId = S.editMemberId;
-  const plan = getPlan(planId);
+  const plan = (S.admissionPlans || S.plans).find(p => p.id === planId);
   if (!name || !phone || !joinDate || !plan) {
     toast('Enter the member name, phone, join date and valid plan','error');
     return;
@@ -2346,10 +2357,16 @@ async function saveMember() {
       // A contact edit must never reset a renewal or grant extra membership days.
       if (original.joinDate !== joinDate || original.planId !== planId) {
         if (!hasAccess('admin')) throw new Error('Only an admin can change an existing plan or join date here');
+        if (plan.active === false) throw new Error('Select an active plan');
         Object.assign(updates, { joinDate, planId, planName: plan.name, expiryDate: addDays(joinDate, Number(plan.days)) });
       }
       if (newPhoto) updates.photo = newPhoto;
-      await fsUpdate('members', editId, updates);
+      if (updates.planId) {
+        await runTransaction(db, async tx => {
+          await readSalePlan(tx, planId, plan);
+          tx.update(doc(db,'members',editId),updates);
+        });
+      } else await fsUpdate('members', editId, updates);
       if (!sessionIsCurrent(generation)) return;
       upsertLocal(S.members, { id: editId, ...updates });
       toast('Member updated!', 'success');
@@ -2489,7 +2506,7 @@ function renderPlans() {
     const cnt = S.members.filter(m => m.planId === p.id).length;
     return `
       <div class="plan-card">
-        <div class="plan-badge">${escapeHTML(p.days)}d</div>
+        <div class="plan-badge">${p.active === false ? "Inactive" : escapeHTML(p.days)+"d"}</div>
         <div class="plan-name">${escapeHTML(p.name)}</div>
         <div class="plan-duration">${escapeHTML(p.days)} days duration</div>
         <div class="plan-price">${fmtMoney(p.price)}</div>
@@ -2498,7 +2515,7 @@ function renderPlans() {
         <div class="plan-members">👥 ${cnt} member${cnt!==1?'s':''} on this plan</div>
         <div class="plan-actions">
           ${currentUserRole === 'admin' ? `<button class="btn btn-secondary btn-sm" onclick="openPlanModal('${actionId(p.id)}')">✏️ Edit</button>` : ''}
-          ${currentUserRole === 'admin' ? `<button class="btn btn-danger btn-sm" onclick="deletePlan('${actionId(p.id)}')">🗑️ Delete</button>` : ''}
+          ${currentUserRole === 'admin' ? `<button class="btn btn-danger btn-sm" onclick="togglePlan('${actionId(p.id)}')">${p.active === false ? 'Reactivate' : 'Deactivate'}</button>` : ''}
         </div>
       </div>`;
   }).join('');
@@ -2523,55 +2540,58 @@ function openPlanModal(planId) {
   openModal('planModal');
 }
 
-async function savePlan() {
-  const name  = document.getElementById('pName').value.trim();
-  const days  = parseInt(document.getElementById('pDays').value);
-  const price = parseFloat(document.getElementById('pPrice').value);
-  if (!name)           { toast('Enter plan name','error'); return; }
-  if (!days || days<1) { toast('Enter valid duration','error'); return; }
-  if (isNaN(price) || price<0) { toast('Enter valid price','error'); return; }
-
-  const data = { name, days, price, desc: document.getElementById('pDesc').value.trim() };
-  showLoader(true);
-  try {
-    if (S.editPlanId) {
-      const idx = S.plans.findIndex(p => p.id === S.editPlanId);
-      if (idx!==-1) S.plans[idx] = { ...S.plans[idx], ...data };
-      await fsUpdate('plans', S.editPlanId, data);
-      toast('Plan updated!', 'success');
-    } else {
-      const id = uid('plan');
-      S.plans.push({ id, ...data });
-      await fsSet('plans', id, { id, ...data });
-      toast('Plan added!', 'success');
-    }
-  } catch(e) {
-    toast('Error saving plan: ' + e.message, 'error');
-  } finally {
-    showLoader(false);
-  }
-  S.editPlanId = null;
-  closeModal('planModal');
-  renderPlans();
+function planKey(name) {
+  return name.normalize('NFKC').trim().replace(/\s+/g,' ').toLowerCase();
 }
 
-function deletePlan(planId) {
-  const p = getPlan(planId);
-  if (!p) return;
-  const cnt = S.members.filter(m => m.planId===planId).length;
-  confirm2('Delete Plan', `Delete "${p.name}"?${cnt>0?` ${cnt} member(s) use this plan.`:''}`, async () => {
-    showLoader(true);
-    try {
-      await fsDelete('plans', planId);
-      S.plans = S.plans.filter(x => x.id !== planId);
-      toast('Plan deleted', 'success');
-      renderPlans();
-    } catch(e) {
-      toast('Error deleting plan: ' + e.message, 'error');
-    } finally {
-      showLoader(false);
-    }
-  });
+async function savePlan() {
+  const generation = authGeneration;
+  const editing = S.editPlanId;
+  const id = editing || uid('plan');
+  const name = document.getElementById('pName').value.trim().replace(/\s+/g,' ');
+  const days = Number(document.getElementById('pDays').value);
+  const price = Number(document.getElementById('pPrice').value);
+  const desc = document.getElementById('pDesc').value.trim();
+  if (!name || name.length > 100) return toast('Enter a plan name up to 100 characters','error');
+  if (!Number.isInteger(days) || days < 1 || days > 36500) return toast('Enter 1–36500 whole days','error');
+  showLoader(true);
+  try {
+    if (!moneyPaise(price,'Price')) throw new Error('Price must be positive');
+    const key = planKey(name);
+    const duplicate = 'This plan name already exists. Check inactive plans too.';
+    if (S.plans.some(p => p.id !== id && planKey(p.name) === key)) throw new Error(duplicate);
+    const data = await runTransaction(db, async tx => {
+      const ref = doc(db,'plans',id);
+      const current = await tx.get(ref);
+      if (current.exists() !== Boolean(editing)) throw new Error('Reload the plan list');
+      // A shared index serializes concurrent saves at different desks.
+      const index = doc(db,'settings','planNames');
+      const names = (await tx.get(index)).data() || {};
+      if (Object.entries(names).some(([other,value]) => other !== id && value === key)) throw new Error(duplicate);
+      const plan = {name,days,price,desc,active:current.data()?.active ?? true};
+      tx.set(index,{...names,[id]:key});
+      tx.set(ref,plan);
+      return plan;
+    });
+    if (!sessionIsCurrent(generation)) return;
+    upsertLocal(S.plans,{id,...data});
+    closeModal('planModal');
+    renderPlans();
+    toast('Plan saved','success');
+  } catch(e) { toast(e.message,'error'); }
+  finally { showLoader(false); }
+}
+
+async function togglePlan(id) {
+  const generation = authGeneration;
+  const active = getPlan(id)?.active === false;
+  try {
+    await fsUpdate('plans',id,{active});
+    if (!sessionIsCurrent(generation)) return;
+    upsertLocal(S.plans,{id,active});
+    renderPlans();
+    toast(active ? 'Plan reactivated' : 'Plan deactivated. Existing memberships are unchanged.','success');
+  } catch(e) { toast(e.message,'error'); }
 }
 
 // ─────────────────────────────────────────────────────────────────
@@ -2644,7 +2664,7 @@ function renderPayments() {
 
 function openPaymentModal(prefillMemberId) {
   // Keep the plan terms shown in this form stable across real-time updates.
-  renewalSelection = { plans: S.plans.map(plan => ({ ...plan })), member: null };
+  renewalSelection = { plans: S.plans.filter(p => p.active !== false).map(plan => ({ ...plan })), member: null };
   document.getElementById('payMember').innerHTML = '<option value="">Select member</option>' +
     S.members.map(m=>`<option value="${escapeHTML(m.id)}">${escapeHTML(m.name)} (${escapeHTML(m.id)})</option>`).join('');
   document.getElementById('payPlan').innerHTML = '<option value="">Select plan</option>' +
@@ -2864,6 +2884,8 @@ function renderReport() {
 }
 
 function renderReports() {
+  // Keep quoted terms stable until the registration transaction checks them.
+  S.admissionPlans = S.plans.map(p => ({...p}));
   // Populate plan dropdown in members filter
   const ps = document.getElementById('rptMemberPlan');
   if (ps && ps.options.length <= 1) {
@@ -3377,7 +3399,7 @@ function openEnquiryModal(enqId) {
   S.editEnqId = enqId || null;
   document.getElementById('enquiryModalTitle').textContent = enqId ? 'Edit Enquiry' : 'Add Enquiry';
   document.getElementById('eqPlan').innerHTML = '<option value="">Select plan</option>' +
-    S.plans.map(p=>`<option value="${escapeHTML(p.name)}">${escapeHTML(p.name)}</option>`).join('');
+    S.plans.filter(p => p.active !== false).map(p=>`<option value="${escapeHTML(p.name)}">${escapeHTML(p.name)}</option>`).join('');
 
   if (enqId) {
     const e = S.enquiries.find(x=>x.id===enqId);
@@ -3682,7 +3704,7 @@ function openInvoiceModal(payId) {
 }
 
 function buildInvoiceHTML(p, m, gs, gymName, amtDue) {
-  const planAmt = (p.amount || 0) + (amtDue || 0);
+  const planAmt = p.planPrice ?? ((p.amount || 0) + (amtDue || 0));
   const paid    = p.amount || 0;
   const due     = amtDue || 0;
   const INR     = n => '&#8377;' + Number(n).toLocaleString('en-IN');
@@ -3720,7 +3742,7 @@ function buildInvoiceHTML(p, m, gs, gymName, amtDue) {
 
         <!-- Logo -->
         <div style="margin-bottom:22px;overflow:hidden">
-          <img src="IMG_9931.PNG" alt="MuscleLab" style="width:180px;height:auto;display:block">
+          <img src="${/^data:image\/(png|jpeg);base64,/.test(gs.logo) ? escapeHTML(gs.logo) : 'IMG_9931.PNG'}" alt="Gym logo" style="max-width:100%;width:180px;height:auto;display:block">
         </div>
 
         <div style="font-size:20px;font-weight:900;color:#ffffff;letter-spacing:-0.5px;line-height:1.15;margin-bottom:6px">${escapeHTML(gymName)}</div>
@@ -3798,6 +3820,7 @@ function buildInvoiceHTML(p, m, gs, gymName, amtDue) {
             </div>
             <div style="font-size:22px;font-weight:900;color:#16a34a">${INR(paid)}</div>
           </div>
+          ${p.discountAmount ? '<div style="color:#333">Discount ' + INR(p.discountAmount) + '</div>' : ''}
           ${dueBlock}
           <div style="display:flex;justify-content:space-between;align-items:center;padding:14px 18px;background:#0a0a0a;border-radius:6px;margin-top:4px">
             <div style="font-size:10px;font-weight:700;color:rgba(255,255,255,0.5);letter-spacing:1px;text-transform:uppercase">Total Plan Value</div>
@@ -3805,6 +3828,7 @@ function buildInvoiceHTML(p, m, gs, gymName, amtDue) {
           </div>
         </div>
 
+        <div style="white-space:pre-wrap;overflow-wrap:anywhere;color:#444;font-size:11px;margin-top:18px">${escapeHTML(gs.terms || '')}</div>
         <!-- Footer -->
         <div style="display:flex;justify-content:space-between;align-items:flex-end;margin-top:32px;padding-top:20px;border-top:1px solid #f0f0f0">
           <div>
@@ -4016,6 +4040,12 @@ function saveSettings() {
 
 function renderSettings() {
   const gs = S.gymSettings;
+  document.getElementById('settingsPrefix').value = gs.prefix || 'RCP';
+  document.getElementById('settingsStart').value = gs.firstNumber || 1;
+  document.getElementById('settingsReminder').value = gs.reminderDays ?? 7;
+  document.getElementById('settingsTerms').value = gs.terms || '';
+  document.getElementById('settingsLogo').value = '';
+  document.getElementById('resetLogo').checked = false;
   document.getElementById('settingsGymName').value        = gs.name      || '';
   document.getElementById('settingsGymPhone').value       = gs.phone     || '';
   document.getElementById('settingsGymAddress').value     = gs.address   || '';
@@ -4037,11 +4067,35 @@ async function saveGymSettings() {
     address:   document.getElementById('settingsGymAddress').value.trim(),
     tagline:   document.getElementById('settingsInvoiceTagline').value.trim(),
     signature: document.getElementById('settingsSignature').value.trim(),
+    prefix: document.getElementById('settingsPrefix').value.trim().toUpperCase(),
+    firstNumber: document.getElementById('settingsStart').valueAsNumber,
+    reminderDays: document.getElementById('settingsReminder').valueAsNumber,
+    terms: document.getElementById('settingsTerms').value.trim(),
+    logo: document.getElementById('resetLogo').checked ? '' : S.gymSettings.logo || '',
   };
   showLoader(true);
   try {
     if (!hasAccess('admin')) return;
-    await setDoc(doc(db, 'settings', 'gym'), gs);
+    if (!gs.name || !/^[A-Z]{1,8}$/.test(gs.prefix)) throw new Error('Enter gym name and 1–8 prefix letters');
+    if (!Number.isInteger(gs.firstNumber) || gs.firstNumber < 1 || gs.firstNumber > 999999999) throw new Error('Invalid starting number');
+    if (!Number.isInteger(gs.reminderDays) || gs.reminderDays < 0 || gs.reminderDays > 365) throw new Error('Enter 0–365 whole days');
+    const file = document.getElementById('settingsLogo').files[0];
+    if (file) {
+      if (!['image/png','image/jpeg'].includes(file.type) || file.size > 153600) throw new Error('Choose a PNG or JPEG up to 150 KB');
+      gs.logo = await new Promise((resolve,reject) => {
+        const reader = new FileReader();
+        reader.onload = () => resolve(reader.result);
+        reader.onerror = () => reject(reader.error);
+        reader.readAsDataURL(file);
+      });
+      const image = new Image();
+      image.src = gs.logo;
+      await image.decode();
+    }
+    if (!sessionIsCurrent(generation)) return;
+    await setDoc(doc(db, 'settings', 'gym'), gs, {merge:true});
+    document.getElementById('settingsLogo').value = '';
+    document.getElementById('resetLogo').checked = false;
     if (!sessionIsCurrent(generation)) return;
     Object.assign(S.gymSettings, gs);
     if (gs.phone) localStorage.setItem('mlg_gym_phone', gs.phone);
@@ -4517,7 +4571,7 @@ exposeActions('desk', {
 });
 exposeActions('admin', {
   deleteMember, deletePayment, deleteReceivable, deleteEnquiry, deletePT,
-  openPlanModal, savePlan, deletePlan, exportCSV,
+  openPlanModal, savePlan, togglePlan, exportCSV,
   renderReports, setReportTab, renderReport, exportReport, rptPrevMonth, rptNextMonth, rptThisMonth,
   openStaffModal, saveStaff, deleteStaff,
   openSettingsModal, saveSettings, saveGymSettings, createAppUser, deleteAppUser, renderUsersAdmin,
