@@ -3,7 +3,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const vm = require('node:vm');
 const source = fs.readFileSync(process.argv[2] || require('node:path').join(__dirname, '../index.html'), 'utf8').replace(/\r\n/g, '\n');
-const names = ['moneyPaise','saleAmounts','recordData','upsertLocal','readSalePlan','readAvailableReceipt','saleReceivable','saveMember','savePayment','saveCollect','nextReceiptNo','nextMemberId','getPlan','getMember','pad2','calendarDate','addDays','renewalPeriod','selectedPaymentPlan','fmtDate'];
+const names = ['mobileDigits','reserveMobile','moneyPaise','saleAmounts','recordData','upsertLocal','readSalePlan','readAvailableReceipt','saleReceivable','saveMember','savePayment','saveCollect','nextReceiptNo','nextMemberId','getPlan','getMember','pad2','calendarDate','addDays','renewalPeriod','selectedPaymentPlan','fmtDate'];
 const code = names.map(name => {
   const one = source.match(new RegExp('function ' + name + '\\([^\\n]*\\) \\{[^\\n]*\\}(?=\\n)'));
   if (one) return one[0];
@@ -17,7 +17,7 @@ function setup({role='admin',existing=true,expiry='2027-01-31',days=30, fields={
   const S = {members: existing?[member]:[],plans:[plan],payments:[],receivables:[],editMemberId:null};
   const initial = {'plans/p1':{...plan}, ...(existing?{'members/ML001':{...member}}:{}), ...extra};
   const data = new Map(Object.entries(structuredClone(initial)));
-  const values = {mId:'ML002',mName:'Test',mPhone:'12345',mJoinDate:'2027-01-01',mPlan:'p1',
+  const values = {mId:'ML002',mName:'Test',mPhone:'9876543210',mJoinDate:'2027-01-01',mPlan:'p1',
     mPayAmt:'600',mPayDue:'400',mPayMode:'Cash',mEmail:'',mDob:'',mGender:'',mAddress:'',mEmergency:'',
     payMember:'ML001',payPlan:'p1',payAmt:'600',payDate:'2027-01-01',payDue:'400',payMode:'UPI',payNote:'',
     collectAmt:'300',collectMode:'Cash',collectDate:'2027-01-02',collectNote:'',...fields};
@@ -126,7 +126,7 @@ test('contact edits preserve paid membership dates and cannot reassign plans at 
   x.data.get('members/ML001').expiryDate='2027-06-01';
   await x.call('saveMember');
   assert.equal(x.data.get('members/ML001').expiryDate,'2027-06-01');
-  assert.equal(x.data.get('members/ML001').phone,'12345');
+  assert.equal(x.data.get('members/ML001').phone,'9876543210');
   const y=setup({role:'receptionist'});
   y.S.editMemberId='ML001';
   y.S.members[0].joinDate='2026-12-12';

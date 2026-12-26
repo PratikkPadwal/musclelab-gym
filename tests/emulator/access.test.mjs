@@ -255,7 +255,7 @@ test('the app can register, renew, edit contacts and collect dues at reception u
   const register=async amount=>{
     w.openMemberModal();
     el('mName').value='Test Client';
-    el('mPhone').value='1111111111';
+    el('mPhone').value=String(9000000000+amount);
     el('mPlan').value='month';
     el('mJoinDate').value='2027-01-01';
     w.onMemberPlanChange();
@@ -294,7 +294,8 @@ test('the app can register, renew, edit contacts and collect dues at reception u
 test('a discounted registration is rejected at the database for reception and allowed for admins',async()=>{
   const register=db=>{
     const batch=writeBatch(db);
-    batch.set(doc(db,'members/ML007'),{planId:'month',membershipPaymentId:'pay_RCP0007',
+    batch.set(doc(db,'memberPhones/9000000007'),{memberId:'ML007'});
+    batch.set(doc(db,'members/ML007'),{phone:'9000000007',planId:'month',membershipPaymentId:'pay_RCP0007',
       membershipDueId:'',expiryDate:'2027-01-31'});
     batch.set(doc(db,'payments/pay_RCP0007'),{receiptNo:'RCP0007',planId:'month',planPrice:1000,
       memberId:'ML007',expiryDate:'2027-01-31',discountAmount:200,dueAtSale:0,amount:800,mode:'Cash'});
@@ -368,7 +369,7 @@ test('cash totals and export controls stay admin-only, desk records are displaye
 
 test('early renewal preview, receipts, profile and a second renewal agree on the new expiry',async t=>{
   const db=as('owner');
-  await setDoc(doc(db,'members/ML005'),{name:'Client',phone:'1111111111',joinDate:'2026-12-16',
+  await seedMember(db,{name:'Client',phone:'1111111111',joinDate:'2026-12-16',
     planId:'month',planName:'Month',expiryDate:'2027-01-15'});
   await setDoc(doc(db,'plans/short'),{name:'Short',price:300,days:7});
   const {window:w,el}=await openApp(t,'front');
@@ -420,7 +421,7 @@ test('early renewal preview, receipts, profile and a second renewal agree on the
 
 test('two desks renewing from the same expiry create only one receipt and one extension',async t=>{
   const db=as('owner');
-  await setDoc(doc(db,'members/ML005'),{name:'Client',phone:'1111111111',joinDate:'2027-01-01',
+  await seedMember(db,{name:'Client',phone:'1111111111',joinDate:'2027-01-01',
     planId:'month',planName:'Month',expiryDate:'2027-01-31'});
   const desks=await Promise.all([openApp(t,'owner'),openApp(t,'front')]);
   for(const {window:w,el} of desks) {
@@ -511,4 +512,47 @@ test('settings persist and custom receipts work for reception without changing o
   assert.equal((await read(db,path)).data().planPrice,1000);
   w.openInvoiceModal('pay_ML0101');
   assert.match(el('invoiceBody').textContent,/Keep this receipt/);
+});
+
+async function seedMember(db,data) {
+  const batch=writeBatch(db);
+  batch.set(doc(db,'memberPhones',data.phone),{memberId:'ML005'});
+  batch.set(doc(db,'members/ML005'),data);
+  await batch.commit();
+}
+
+test('two desks cannot claim the same mobile with different IDs, even with country code',async t=>{
+  const a=await openApp(t,'front'), b=await openApp(t,'lead');
+  for(const [app,id,phone] of [[a,'ML021','+91 98765-43210'],[b,'ML022','9876543210']]){
+    app.window.openMemberModal();
+    for(const [key,value] of Object.entries({Id:id,Name:'Existing',Phone:phone,Plan:'month',JoinDate:'2026-01-01'}))
+      app.el('m'+key).value=value;
+    app.window.onMemberPlanChange();
+  }
+  await Promise.all([a.window.saveMember(),b.window.saveMember()]);
+  const members=await getDocs(collection(a.db,'members'));
+  assert.equal(members.size,1,a.el('toastContainer').textContent);
+  assert.equal((await getDocs(collection(a.db,'payments'))).size,1);
+  const id=members.docs[0].id;
+  assert.equal((await read(a.db,'memberPhones/9876543210')).data().memberId,id);
+  await assertFails(deleteDoc(doc(a.db,'memberPhones/9876543210')));
+  await assertFails(updateDoc(doc(a.db,'members',id),{phone:'9999999999'}));
+  const admin=await openApp(t,'owner');
+  const {window:w,el}=admin;
+  w.navigate('members');
+  el('memberSearch').value='+91 98765 43210';
+  w.renderMembers();
+  w.openMemberModal();
+  el('mPhone').value='09876543210';
+  w.checkMobile();
+  el('mobileHint').querySelector('button').click();
+  const renew=el('profileBody').querySelector('button[onclick*="openRenewalModal"]');
+  assert.match(renew.textContent,/Renew expired/);
+  w.openRenewalModal(id);
+  el('payDate').value='2027-01-01';
+  await w.savePayment();
+  const renewed=(await read(a.db,'members/'+id)).data();
+  assert.equal(renewed.expiryDate,'2027-01-31',el('toastContainer').textContent);
+  assert.equal((await getDocs(collection(a.db,'payments'))).size,2);
+  await assertFails(updateDoc(doc(admin.db,'members',id),{expiryDate:'2030-01-01'}));
 });

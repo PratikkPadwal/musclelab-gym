@@ -131,7 +131,25 @@ service cloud.firestore {
 
     // A receptionist must create the full-price receipt and/or outstanding balance
     // in the same transaction as a registration or renewal. Old receipts cannot be reused.
+    function phonePath(phone) { return /databases/$(database)/documents/memberPhones/$(phone); }
+    match /memberPhones/{phone} {
+      allow get: if desk();
+      allow create: if desk() && phone.matches('[0-9]{10}')
+        && request.resource.data.keys().hasOnly(['memberId'])
+        && getAfter(memberPath(request.resource.data.memberId)).data.phone == phone;
+      allow delete: if desk() && (!existsAfter(memberPath(resource.data.memberId))
+        || getAfter(memberPath(resource.data.memberId)).data.phone != phone);
+    }
     match /members/{id} {
+      function reserved() {
+        let phone = request.resource.data.phone;
+        return phone.matches('[0-9]{10}') && getAfter(phonePath(phone)).data.memberId == id;
+      }
+      function released() {
+        let old = resource.data.get('phone','');
+        return !old.matches('[0-9]{10}') || !existsAfter(phonePath(old))
+          || getAfter(phonePath(old)).data.memberId != id;
+      }
       function newBalance(member, balance) {
         let rx = member.membershipDueId;
         return (balance == 0 && rx == '') || (balance > 0 && rx != ''
@@ -150,12 +168,13 @@ service cloud.firestore {
           : newSale(member);
       }
       allow read: if desk();
-      allow create: if desk() && activePlan(request.resource.data.planId) && (admin() || registration(request.resource.data));
-      allow update: if (admin() && (changedOnly(['name','phone','email','dob','gender','address','emergency','photo']) || activePlan(request.resource.data.planId))) || (reception() && (
-        changedOnly(['name','phone','email','dob','gender','address','emergency','photo'])
+      allow create: if desk() && reserved() && activePlan(request.resource.data.planId) && (admin() || registration(request.resource.data));
+      allow update: if desk() && (
+        (changedOnly(['name','phone','email','dob','gender','address','emergency','photo'])
+          && (request.resource.data.phone == resource.data.get('phone','') || (reserved() && released())))
         || (changedOnly(['planId','planName','expiryDate','membershipPaymentId','membershipDueId'])
-          && activePlan(request.resource.data.planId) && request.resource.data.membershipPaymentId != '' && newSale(request.resource.data))));
-      allow delete: if admin();
+          && activePlan(request.resource.data.planId) && request.resource.data.membershipPaymentId != '' && newSale(request.resource.data)));
+      allow delete: if admin() && released();
     }
 
     match /payments/{id} {

@@ -976,7 +976,7 @@
         </div>
         <div class="form-group">
           <label>Phone Number *</label>
-          <input type="tel" id="mPhone" placeholder="10-digit mobile number">
+          <input type="tel" id="mPhone" oninput="checkMobile()" placeholder="10-digit mobile number"><div id="mobileHint" role="status" style="color:var(--warning);font-size:13px"></div>
         </div>
         <div class="form-group">
           <label>Email</label>
@@ -1636,7 +1636,8 @@ function enqBadge(st) {
 }
 
 function nextMemberId() {
-  const nums = S.members.map(m => parseInt(m.id.replace('ML','')) || 0);
+  const nums = [...S.members.map(m => m.id), ...S.payments.map(p => p.memberId),
+    ...S.receivables.map(r => r.memberId)].map(id => Number(/^ML([0-9]+)$/.exec(id)?.[1]) || 0);
   return 'ML' + String((nums.length ? Math.max(...nums) : 0) + 1).padStart(3,'0');
 }
 
@@ -2206,13 +2207,50 @@ function renderDashboard() {
 // ─────────────────────────────────────────────────────────────────
 //  MEMBERS
 // ─────────────────────────────────────────────────────────────────
+function mobileDigits(value) {
+  const digits = String(value ?? '').trim().replace(/[\s()-]/g,'');
+  return digits.replace(/^(?:\+91|91|0)(?=[0-9]{10}$)/,'');
+}
+
+function checkMobile() {
+  const phone = mobileDigits(document.getElementById('mPhone').value);
+  const match = S.members.find(m => m.id !== S.editMemberId && mobileDigits(m.phone) === phone);
+  const hint = document.getElementById('mobileHint');
+  hint.replaceChildren();
+  if (!match || phone.length !== 10) return;
+  hint.textContent = 'Already registered · ' + match.name + ' (' + match.id + ') ';
+  if (!S.editMemberId) {
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.className = 'btn btn-secondary btn-sm';
+    button.textContent = 'View profile / renew';
+    button.onclick = () => { closeModal('memberModal'); openProfile(match.id); };
+    hint.append(button);
+  }
+}
+
+async function reserveMobile(tx,phone,id,previous) {
+  const ref = doc(db,'memberPhones',phone);
+  const claim = await tx.get(ref);
+  if (claim.exists() && (!previous || claim.data().memberId !== id)) {
+    throw new Error('Mobile already registered. Search Members to renew.');
+  }
+  const old = mobileDigits(previous);
+  if (old !== phone && /^[0-9]{10}$/.test(old)) {
+    const prior = doc(db,'memberPhones',old);
+    if ((await tx.get(prior)).data()?.memberId === id) tx.delete(prior);
+  }
+  if (!claim.exists()) tx.set(ref,{memberId:id});
+}
+
 function renderMembers() {
-  const q = (document.getElementById('memberSearch')?.value||'').toLowerCase();
+  const q = (document.getElementById('memberSearch')?.value||'').trim().toLowerCase();
+  const digits = mobileDigits(q);
   const f = document.getElementById('memberFilter')?.value||'all';
 
   const list = S.members.filter(m => {
     const st = getMemberStatus(m.expiryDate);
-    const matchQ = !q || m.name.toLowerCase().includes(q) || m.phone.includes(q);
+    const matchQ = !q || m.name.toLowerCase().includes(q) || (digits && mobileDigits(m.phone).includes(digits));
     const matchF = f==='all' || st===f || (f==='Expiring' && st==='Expiring');
     return matchQ && matchF;
   });
@@ -2257,7 +2295,7 @@ function openMemberModal(memberId) {
   S.editMemberId = memberId || null;
   const isEdit = !!memberId;
   for (const id of ['mJoinDate', 'mPlan']) {
-    document.getElementById(id).disabled = isEdit && !hasAccess('admin');
+    document.getElementById(id).disabled = isEdit;
   }
   document.getElementById('memberModalTitle').textContent = isEdit ? 'Edit Member' : 'Add New Member';
 
@@ -2305,6 +2343,8 @@ function openMemberModal(memberId) {
     document.getElementById('mPayDueWrap').style.display = '';
     document.getElementById('mPhotoPreview').innerHTML = '';
   }
+  S.originalPhone = getMember(memberId)?.phone;
+  checkMobile();
   openModal('memberModal');
 }
 
@@ -2329,12 +2369,15 @@ async function saveMember() {
   const generation = authGeneration;
   if (_financialWriteInProgress) return;
   const name = document.getElementById('mName').value.trim();
-  const phone = document.getElementById('mPhone').value.trim();
+  const phone = mobileDigits(document.getElementById('mPhone').value);
   const joinDate = document.getElementById('mJoinDate').value;
   const planId = document.getElementById('mPlan').value;
   const editId = S.editMemberId;
   const plan = (S.admissionPlans || S.plans).find(p => p.id === planId);
-  if (!name || !phone || !joinDate || !plan) {
+  if (!/^[0-9]{10}$/.test(phone)) return toast('Enter a 10-digit mobile number','error');
+  if (S.members.some(m => m.id !== editId && mobileDigits(m.phone) === phone))
+    return toast('Mobile already registered. Open the existing profile to renew.','error');
+  if (!name || (!editId && (!joinDate || !plan))) {
     toast('Enter the member name, phone, join date and valid plan','error');
     return;
   }
@@ -2344,7 +2387,7 @@ async function saveMember() {
     gender: document.getElementById('mGender').value,
     address: document.getElementById('mAddress').value.trim(),
     emergency: document.getElementById('mEmergency').value.trim(),
-    joinDate, planId, planName: plan.name,
+    joinDate, planId, planName: plan?.name || "",
   };
   const newPhoto = document.getElementById('mPhoto').dataset.img || null;
   _financialWriteInProgress = true;
@@ -2354,19 +2397,17 @@ async function saveMember() {
       const original = getMember(editId);
       if (!original) throw new Error('Member no longer exists');
       const { joinDate: _join, planId: _plan, planName: _name, ...updates } = fields;
-      // A contact edit must never reset a renewal or grant extra membership days.
-      if (original.joinDate !== joinDate || original.planId !== planId) {
-        if (!hasAccess('admin')) throw new Error('Only an admin can change an existing plan or join date here');
-        if (plan.active === false) throw new Error('Select an active plan');
-        Object.assign(updates, { joinDate, planId, planName: plan.name, expiryDate: addDays(joinDate, Number(plan.days)) });
-      }
+      if (planId && original.planId === planId && original.joinDate && original.joinDate !== joinDate)
+        throw new Error('Reopen the profile to edit contact details');
       if (newPhoto) updates.photo = newPhoto;
-      if (updates.planId) {
-        await runTransaction(db, async tx => {
-          await readSalePlan(tx, planId, plan);
-          tx.update(doc(db,'members',editId),updates);
-        });
-      } else await fsUpdate('members', editId, updates);
+      await runTransaction(db, async tx => {
+        const ref = doc(db,'members',editId);
+        const live = await tx.get(ref);
+        if (!live.exists() || live.data().phone !== (S.originalPhone ?? original.phone))
+          throw new Error('Member changed. Reopen the profile.');
+        await reserveMobile(tx,phone,editId,live.data().phone);
+        tx.update(ref,updates);
+      });
       if (!sessionIsCurrent(generation)) return;
       upsertLocal(S.members, { id: editId, ...updates });
       toast('Member updated!', 'success');
@@ -2396,6 +2437,7 @@ async function saveMember() {
         member.membershipPaymentId = payment?.id || '';
         member.membershipDueId = rx?.id || '';
         if (!sessionIsCurrent(generation)) throw new Error('Session changed');
+        await reserveMobile(tx,phone,id);
         tx.set(memberRef, recordData(member));
         if (payment) tx.set(doc(db, 'payments', payment.id), recordData(payment));
         if (rx) tx.set(doc(db, 'receivables', rx.id), recordData(rx));
@@ -2426,7 +2468,16 @@ function deleteMember(id) {
   confirm2('Delete Member', `Remove ${m.name}? Payment records will remain.`, async () => {
     showLoader(true);
     try {
-      await fsDelete('members', id);
+      await runTransaction(db, async tx => {
+        const ref = doc(db,'members',id);
+        const current = await tx.get(ref);
+        const phone = mobileDigits(current.data()?.phone);
+        if (/^[0-9]{10}$/.test(phone)) {
+          const claim = doc(db,'memberPhones',phone);
+          if ((await tx.get(claim)).data()?.memberId === id) tx.delete(claim);
+        }
+        tx.delete(ref);
+      });
       S.members = S.members.filter(x => x.id !== id);
       toast('Member deleted', 'success');
       renderMembers();
@@ -2442,7 +2493,8 @@ function openProfile(memberId) {
   const m = getMember(memberId);
   if (!m) return;
   const st = getMemberStatus(m.expiryDate);
-  const pays = S.payments.filter(p => p.memberId === memberId);
+  const pays = S.payments.filter(p => p.memberId === memberId)
+    .sort((a,b) => String(a.date).localeCompare(String(b.date)) || String(a.receiptNo).localeCompare(String(b.receiptNo)));
   document.getElementById('profileBody').innerHTML = `
     <div class="profile-hdr">
       <div class="profile-avatar">${m.photo?`<img src="${escapeHTML(m.photo)}" alt="">`: '👤'}</div>
@@ -2453,7 +2505,7 @@ function openProfile(memberId) {
       </div>
       <div style="display:flex;gap:8px;flex-wrap:wrap">
         <button class="btn btn-whatsapp btn-sm" onclick="sendWA_expiry('${actionId(m.id)}')">💬 WhatsApp</button>
-        <button class="btn btn-primary btn-sm" onclick="closeModal('profileModal');openRenewalModal('${actionId(m.id)}')">🔄 Renew</button>
+        <button class="btn btn-primary btn-sm" onclick="closeModal('profileModal');openRenewalModal('${actionId(m.id)}')">🔄 ${st === 'Expired' ? 'Renew expired membership' : 'Renew'}</button>
         <button class="btn btn-secondary btn-sm" onclick="closeModal('profileModal');openMemberModal('${actionId(m.id)}')">✏️ Edit</button>
       </div>
     </div>
@@ -3225,7 +3277,8 @@ function renderDuesPage() {
 }
 
 function getLastPaymentId(memberId) {
-  const pays = S.payments.filter(p => p.memberId === memberId);
+  const pays = S.payments.filter(p => p.memberId === memberId)
+    .sort((a,b) => String(a.date).localeCompare(String(b.date)) || String(a.receiptNo).localeCompare(String(b.receiptNo)));
   if (!pays.length) return null;
   return pays.reduce((a,b) => (a.date||'') >= (b.date||'') ? a : b).id;
 }
@@ -4560,7 +4613,7 @@ function exposeActions(scope, handlers) {
 }
 exposeActions('signedIn', { doLogout, navigate, toggleSidebar, closeSidebar, closeModal });
 exposeActions('desk', {
-  openMemberModal, saveMember, openProfile, onMemberPlanChange, updateMemberDue, updatePayDue, previewPhoto,
+  checkMobile, openMemberModal, saveMember, openProfile, onMemberPlanChange, updateMemberDue, updatePayDue, previewPhoto,
   openPaymentModal, savePayment, openRenewalModal, onPayMemberChange, onPayPlanChange, updateRenewalPreview,
   renderReceivables, renderDuesPage, openCollectModal, saveCollect,
   openInvoiceModal, printInvoice, downloadInvoiceImage, downloadInvoicePDF, shareInvoiceWA,
