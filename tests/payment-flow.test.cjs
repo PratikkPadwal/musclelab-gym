@@ -3,7 +3,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const vm = require('node:vm');
 const source = fs.readFileSync(process.argv[2] || require('node:path').join(__dirname, '../index.html'), 'utf8').replace(/\r\n/g, '\n');
-const names = ['moneyPaise','saleAmounts','recordData','upsertLocal','readSalePlan','readAvailableReceipt','saleReceivable','saveMember','savePayment','saveCollect','nextReceiptNo','nextMemberId','getPlan','getMember','pad2','addDays'];
+const names = ['moneyPaise','saleAmounts','recordData','upsertLocal','readSalePlan','readAvailableReceipt','saleReceivable','saveMember','savePayment','saveCollect','nextReceiptNo','nextMemberId','getPlan','getMember','pad2','calendarDate','addDays','renewalPeriod','selectedPaymentPlan','fmtDate'];
 const code = names.map(name => {
   const one = source.match(new RegExp('function ' + name + '\\([^\\n]*\\) \\{[^\\n]*\\}(?=\\n)'));
   if (one) return one[0];
@@ -11,9 +11,9 @@ const code = names.map(name => {
   if (!match) throw new Error('Missing ' + name);
   return match[0];
 }).join('\n');
-function setup({role='admin',existing=true, fields={}, extra={}, fail=false, repeat=false}={}) {
-  const plan = {id:'p1',name:'Monthly',price:1000,days:30};
-  const member = {id:'ML001',name:'Existing',phone:'123',planId:'p1',expiryDate:'2027-01-31'};
+function setup({role='admin',existing=true,expiry='2027-01-31',days=30, fields={}, extra={}, fail=false, repeat=false}={}) {
+  const plan = {id:'p1',name:'Monthly',price:1000,days};
+  const member = {id:'ML001',name:'Existing',phone:'123',planId:'p1',expiryDate:expiry};
   const S = {members: existing?[member]:[],plans:[plan],payments:[],receivables:[],editMemberId:null};
   const initial = {'plans/p1':{...plan}, ...(existing?{'members/ML001':{...member}}:{}), ...extra};
   const data = new Map(Object.entries(structuredClone(initial)));
@@ -25,6 +25,7 @@ function setup({role='admin',existing=true, fields={}, extra={}, fail=false, rep
   const toasts=[], closed=[];
   let attempts=0, commits=0, ids=0, active=false;
   const context = vm.createContext({S,db:{},authGeneration:1,
+    renewalSelection:{member:{id:member.id,expiryDate:expiry??'',membershipPaymentId:''},plans:[{...plan}]},
     sessionIsCurrent:g=>g===1,hasAccess:scope=>role==='admin'||(scope==='desk'&&role==='receptionist'),
     console:{log(){}},_financialWriteInProgress:false,_collectRxId:'rx1',
     document:{getElementById(id){return elements[id] ||= {value:values[id]||'',dataset:{},classList:{contains:()=>false}};}},
@@ -63,7 +64,22 @@ test('partial registration creates member, payment and due in a single transacti
 test('zero-payment registration creates full due but no fictitious receipt',async()=>{const x=setup({fields:{mPayAmt:'0',mPayDue:'1000'}});await x.call('saveMember');assert.equal(by(x,'payments').length,0);assert.equal(by(x,'receivables')[0][1].amount,1000);assert.equal(x.commits(),1);});
 test('failed registration leaves no partial writes or local phantom member and keeps form open',async()=>{const x=setup({fail:true});await x.call('saveMember');assert.equal(by(x,'members').length,1);assert.equal(by(x,'payments').length,0);assert.equal(by(x,'receivables').length,0);assert.equal(x.S.members.length,1);assert.equal(x.closed.length,0);assert.equal(lastError(x),'error');assert.equal(x.active(),false);});
 test('duplicate member registration never overwrites existing record',async()=>{const x=setup({fields:{mId:'ML001'}});await x.call('saveMember');assert.equal(x.data.get('members/ML001').name,'Existing');assert.equal(by(x,'payments').length,0);assert.equal(lastError(x),'error');});
-test('renewal persists payment, member update and due together',async()=>{const x=setup();await x.call('savePayment');assert.equal(x.commits(),1);assert.equal(by(x,'payments')[0][1].amount,600);assert.equal(x.data.get('members/ML001').expiryDate,'2027-01-31');assert.equal(by(x,'receivables')[0][1].amount,400);});
+test('early renewal extends the existing membership and keeps the original payment and due dates',async()=>{
+  const x=setup();
+  await x.call('savePayment');
+  assert.equal(x.commits(),1);
+  const p=by(x,'payments')[0][1];
+  assert.equal(x.data.get('members/ML001').expiryDate,'2027-03-02');
+  assert.equal(x.S.members[0].expiryDate,'2027-03-02');
+  assert.equal(p.expiryDate,'2027-03-02');
+  assert.equal(p.previousExpiryDate,'2027-01-31');
+  assert.equal(p.validFrom,'2027-02-01');
+  assert.equal(p.date,'2027-01-01');
+  assert.equal(p.amount,600);
+  const rx=by(x,'receivables')[0][1];
+  assert.equal(rx.amount,400);
+  assert.equal(rx.createdAt,'2027-01-01');
+});
 test('renewal failure leaves all records and local state unchanged',async()=>{const x=setup({fail:true,fields:{payDate:'2027-02-01'}});await x.call('savePayment');assert.equal(by(x,'payments').length,0);assert.equal(x.S.payments.length,0);assert.equal(x.S.members[0].expiryDate,'2027-01-31');assert.equal(x.data.get('members/ML001').expiryDate,'2027-01-31');assert.equal(x.closed.length,0);});
 test('registration and renewal reject overpayment, negative and malformed money',async()=>{for(const a of ['1001','-1','1.001','NaN']){const x=setup({fields:{mPayAmt:a,payAmt:a}});await x.call('saveMember');await x.call('savePayment');assert.equal(x.commits(),0);assert.equal(by(x,'payments').length,0);assert.equal(lastError(x),'error');}});
 test('manual discount is retained and excessive dues are rejected',async()=>{const x=setup({fields:{payAmt:'600',payDue:'200'}});await x.call('savePayment');const p=by(x,'payments')[0][1];assert.equal(p.planPrice,1000);assert.equal(p.discountAmount,200);assert.equal(p.dueAtSale,200);const y=setup({fields:{payAmt:'600',payDue:'401'}});await y.call('savePayment');assert.equal(y.commits(),0);});
@@ -117,4 +133,62 @@ test('contact edits preserve paid membership dates and cannot reassign plans at 
   await y.call('saveMember');
   assert.equal(y.data.get('members/ML001').phone,'123');
   assert.equal(lastError(y),'error');
+});
+
+for (const [label, expiry, payDate, days, expectedFrom, expectedEnd] of [
+  ['early payment before the new year','2027-01-15','2026-12-25',30,'2027-01-16','2027-02-14'],
+  ['payment on the last valid day','2027-01-31','2027-01-31',30,'2027-02-01','2027-03-02'],
+  ['expired membership','2027-01-31','2027-02-01',30,'2027-02-01','2027-03-03'],
+  ['missing prior expiry',null,'2027-01-01',30,'2027-01-01','2027-01-31'],
+  ['leap day','2028-02-28','2028-02-01',1,'2028-02-29','2028-02-29'],
+  ['annual plan starting after leap day','2028-02-29','2028-02-01',365,'2028-03-01','2029-02-28'],
+  ['year boundary','2027-12-31','2027-12-01',90,'2028-01-01','2028-03-30'],
+]) {
+  test('renewal dates for ' + label,async()=>{
+    const x=setup({role:'receptionist',expiry,days,fields:{payDate},repeat:true});
+    await x.call('savePayment');
+    assert.equal(x.commits(),1);
+    const p=x.S.payments[0];
+    assert.equal(p.date,payDate);
+    assert.equal(p.validFrom,expectedFrom);
+    assert.equal(p.expiryDate,expectedEnd);
+    assert.equal(x.data.get('members/ML001').expiryDate,expectedEnd);
+    assert.equal(x.S.receivables[0].createdAt,payDate);
+    assert.equal(lastError(x),'success');
+  });
+}
+
+test('invalid stored dates, payment dates and durations cannot create a receipt',async()=>{
+  for (const args of [{expiry:'2027-02-29'},{expiry:'31/01/2027'},{expiry:'invalid'},
+    {fields:{payDate:'2027-02-30'}},{days:0},{days:1.5},{days:999999999}]) {
+    const x=setup(args);
+    const before=structuredClone(x.data);
+    await x.call('savePayment');
+    assert.equal(x.commits(),0);
+    assert.deepEqual(x.data,before);
+    assert.equal(lastError(x),'error');
+  }
+});
+
+test('an intervening renewal or plan change stops a stale payment before any writes',async()=>{
+  for (const [key,changes] of [['members/ML001',{expiryDate:'2027-03-02'}],
+    ['members/ML001',{membershipPaymentId:'pay_RCP0002'}],['plans/p1',{days:90}]]) {
+    const x=setup();
+    Object.assign(x.data.get(key),changes);
+    const before=structuredClone(x.data);
+    await x.call('savePayment');
+    assert.equal(x.commits(),0);
+    assert.deepEqual(x.data,before);
+    assert.equal(x.closed.length,0);
+    assert.match(x.toasts.at(-1).msg,/changed/i);
+  }
+});
+
+test('a due collection never extends the original membership',async()=>{
+  const x=setup({extra:{'receivables/rx1':due}});
+  const before=structuredClone(x.data.get('members/ML001'));
+  await x.call('saveCollect');
+  assert.deepEqual(x.data.get('members/ML001'),before);
+  assert.equal(x.S.payments[0].expiryDate,'');
+  assert.equal(x.S.payments[0].validFrom,undefined);
 });

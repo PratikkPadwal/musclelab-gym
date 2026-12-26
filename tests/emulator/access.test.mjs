@@ -363,3 +363,72 @@ test('cash totals and export controls stay admin-only, desk records are displaye
     assert.equal(w.document.querySelector('[onclick="exportCSV()"]').hidden,uid==='front');
   }
 });
+
+test('early renewal preview, receipts, profile and a second renewal agree on the new expiry',async t=>{
+  const db=as('owner');
+  await setDoc(doc(db,'members/ML005'),{name:'Client',phone:'1111111111',joinDate:'2026-12-16',
+    planId:'month',planName:'Month',expiryDate:'2027-01-15'});
+  await setDoc(doc(db,'plans/short'),{name:'Short',price:300,days:7});
+  const {window:w,el}=await openApp(t,'front');
+  w.navigate('members');
+  w.openRenewalModal('ML005');
+  el('payDate').value='2026-12-25';
+  w.updateRenewalPreview();
+  assert.match(el('renewalPreview').textContent,/15\/01\/2027/);
+  assert.match(el('renewalPreview').textContent,/14\/02\/2027/);
+  el('payPlan').value='short';
+  w.onPayPlanChange();
+  assert.match(el('renewalPreview').textContent,/22\/01\/2027/);
+  el('payPlan').value='month';
+  w.onPayPlanChange();
+  el('payAmt').value='700';
+  w.updatePayDue();
+  await w.savePayment();
+  assert.match(el('membersTable').textContent,/14\/02\/2027/);
+  const current=(await read(db,'members/ML005')).data();
+  assert.equal(current.joinDate,'2026-12-16');
+  assert.equal(current.expiryDate,'2027-02-14');
+  const receipt=(await read(db,'payments/'+current.membershipPaymentId)).data();
+  assert.equal(receipt.date,'2026-12-25');
+  assert.equal(receipt.validFrom,'2027-01-16');
+  assert.equal(receipt.expiryDate,current.expiryDate);
+  const due=(await read(db,'receivables/'+current.membershipDueId)).data();
+  assert.equal(due.createdAt,'2026-12-25');
+  assert.equal(due.amount,300);
+  w.openMemberModal('ML005');
+  el('mPhone').value='2222222222';
+  await w.saveMember();
+  assert.equal((await read(db,'members/ML005')).data().expiryDate,current.expiryDate);
+
+  w.openPaymentModal();
+  assert.equal(el('renewalPreview').hidden,true);
+  el('payMember').value='ML005';
+  w.onPayMemberChange();
+  el('payDate').value='2027-01-04';
+  w.updateRenewalPreview();
+  assert.match(el('renewalPreview').textContent,/16\/03\/2027/);
+  await w.savePayment();
+  assert.equal((await read(db,'members/ML005')).data().expiryDate,'2027-03-16');
+  w.openInvoiceModal(current.membershipPaymentId);
+  assert.match(el('invoiceContent').textContent,/25\/12\/2026/);
+  assert.match(el('invoiceContent').textContent,/16\/01\/2027/);
+  assert.match(el('invoiceContent').textContent,/14\/02\/2027/);
+  assert.doesNotMatch(el('invoiceContent').textContent,/16\/03\/2027/);
+});
+
+test('two desks renewing from the same expiry create only one receipt and one extension',async t=>{
+  const db=as('owner');
+  await setDoc(doc(db,'members/ML005'),{name:'Client',phone:'1111111111',joinDate:'2027-01-01',
+    planId:'month',planName:'Month',expiryDate:'2027-01-31'});
+  const desks=await Promise.all([openApp(t,'owner'),openApp(t,'front')]);
+  for(const {window:w,el} of desks) {
+    w.openRenewalModal('ML005');
+    el('payDate').value='2027-01-20';
+    w.updateRenewalPreview();
+  }
+  await Promise.all(desks.map(app=>app.window.savePayment()));
+  assert.equal((await getDocs(collection(db,'payments'))).size,1);
+  assert.equal((await read(db,'members/ML005')).data().expiryDate,'2027-03-02');
+  assert.equal(desks.filter(app=>app.el('paymentModal').classList.contains('active')).length,1);
+  assert.ok(desks.some(app=>app.el('toastContainer').textContent.includes('Membership changed')));
+});

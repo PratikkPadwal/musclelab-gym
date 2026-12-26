@@ -294,6 +294,12 @@
     }
     .modal-close:hover { background: var(--danger-bg); color: var(--danger); border-color: transparent; }
     .modal-body { padding: 24px; }
+    .renewal-preview {
+      margin: 0 0 16px; padding: 12px 14px; border-radius: var(--radius);
+      background: var(--bg4); font-size: 13px; line-height: 1.55;
+    }
+    .renewal-preview strong { display: block; color: var(--success); }
+    .renewal-preview small { display: block; color: var(--text2); font-size: 12px; }
     .modal-footer { padding: 16px 24px; border-top: 1px solid var(--border); display: flex; gap: 10px; justify-content: flex-end; }
 
     /* ── FORM GRID ─────────────────────────────────────── */
@@ -1065,7 +1071,7 @@
 <div class="modal-overlay" id="paymentModal">
   <div class="modal modal-sm">
     <div class="modal-header">
-      <div class="modal-title">Record Payment</div>
+      <div class="modal-title">Renew membership</div>
       <button class="modal-close" onclick="closeModal('paymentModal')">&#10005;</button>
     </div>
     <div class="modal-body">
@@ -1083,16 +1089,22 @@
           <option value="Card">Card</option>
         </select>
       </div>
-      <div class="form-group"><label>Date *</label><input type="date" id="payDate"></div>
+      <div class="form-group"><label for="payDate">Payment date *</label><input type="date" id="payDate" oninput="updateRenewalPreview()"></div>
+      <div id="renewalPreview" class="renewal-preview" role="status" aria-live="polite" hidden>
+        <span id="renewalCurrent"></span>
+        <strong id="renewalExpiry"></strong>
+        <small id="renewalStart"></small>
+      </div>
       <div class="form-group"><label>Note</label><input type="text" id="payNote" placeholder="Optional note"></div>
       <div class="form-group">
         <label>Due / Pending Amount (₹) <span style="color:var(--text2);font-weight:400;font-size:11px">auto-calculated<span data-access="admin"> · reduce to apply a discount</span></span></label>
         <input type="number" id="payDue" placeholder="0" min="0" value="0" style="background:var(--bg4)">
       </div>
+      <div class="section-sub">For an existing balance, use Dues → Collect. Saving here renews the membership.</div>
     </div>
     <div class="modal-footer">
       <button class="btn btn-secondary" onclick="closeModal('paymentModal')">Cancel</button>
-      <button class="btn btn-primary" onclick="savePayment()">Record Payment</button>
+      <button class="btn btn-primary" onclick="savePayment()">Save renewal</button>
     </div>
   </div>
 </div>
@@ -1447,6 +1459,7 @@ let currentUserName = 'User';
 let _invoicePayId   = null;
 let _collectRxId    = null;
 let _financialWriteInProgress = false;
+let renewalSelection = null;
 
 let sessionReady = false;
 let assignmentId = null;
@@ -1555,10 +1568,38 @@ function todayStr() {
 
 function pad2(n) { return String(n).padStart(2,'0'); }
 
+// Keep date-only values in UTC for arithmetic and reject invalid calendar dates.
+function calendarDate(value, label) {
+  if (typeof value === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(value)) {
+    const date = new Date(value + 'T00:00:00Z');
+    if (Number.isFinite(date.getTime()) && date.toISOString().slice(0, 10) === value) return date;
+  }
+  throw new Error('Check the ' + label + ' before continuing');
+}
+
 function addDays(dateStr, n) {
-  const p = dateStr.split('-').map(Number);
-  const d = new Date(p[0], p[1]-1, p[2] + n);
-  return `${d.getFullYear()}-${pad2(d.getMonth()+1)}-${pad2(d.getDate())}`;
+  const date = calendarDate(dateStr, 'start date');
+  if (!Number.isSafeInteger(n) || n <= 0) throw new Error('Invalid plan duration');
+  date.setUTCDate(date.getUTCDate() + n);
+  if (!Number.isFinite(date.getTime()) || date.getUTCFullYear() > 9999) {
+    throw new Error('Check the plan duration before continuing');
+  }
+  return date.toISOString().slice(0, 10);
+}
+
+function renewalPeriod(paymentDate, priorExpiry, days) {
+  calendarDate(paymentDate, 'payment date');
+  const previousExpiryDate = priorExpiry ?? '';
+  if (previousExpiryDate !== '') calendarDate(previousExpiryDate, 'existing expiry date');
+  // The expiry day is still covered. For a continuous term the next paid day
+  // follows that expiry. Lapsed memberships retain the normal payment-date rule.
+  const continuing = previousExpiryDate >= paymentDate;
+  const base = continuing ? previousExpiryDate : paymentDate;
+  return {
+    previousExpiryDate,
+    validFrom: continuing ? addDays(base, 1) : paymentDate,
+    expiryDate: addDays(base, Number(days))
+  };
 }
 
 function escapeHTML(value) {
@@ -1758,6 +1799,7 @@ function clearSession() {
   currentUser = currentUserRole = null;
   currentUserName = 'User';
   _invoicePayId = _collectRxId = assignmentId = _confirmCb = null;
+  renewalSelection = null;
   _financialWriteInProgress = false;
   _currentReportTab = 'monthly';
   Object.values(S.charts).forEach(chart => { try { chart.destroy(); } catch (_) {} });
@@ -2026,6 +2068,8 @@ function setupDashboardListeners(stillCurrent) {
       if (canVisit('dashboard') && document.getElementById('dashboardPage').classList.contains('active')) {
         renderDashboard();
       }
+      if (key === 'members' && canVisit('members') &&
+          document.getElementById('membersPage').classList.contains('active')) renderMembers();
       if (key === 'personalTraining' && canVisit('personaltraining') &&
           document.getElementById('personaltrainingPage').classList.contains('active')) renderPersonalTraining();
     }, err => {
@@ -2168,7 +2212,7 @@ function renderMembers() {
   }
   wrap.innerHTML = `
     <table>
-      <thead><tr><th>ID</th><th>Photo</th><th>Name</th><th>Phone</th><th>Plan</th><th>Start Date</th><th>Expiry Date</th><th>Status</th><th>Actions</th></tr></thead>
+      <thead><tr><th>ID</th><th>Photo</th><th>Name</th><th>Phone</th><th>Plan</th><th>Join Date</th><th>Expiry Date</th><th>Status</th><th>Actions</th></tr></thead>
       <tbody>${list.map(m => {
         const st = getMemberStatus(m.expiryDate);
         const lp = getLastPaymentId(m.id);
@@ -2326,7 +2370,7 @@ async function saveMember() {
         const receipt = paid > 0 ? await readAvailableReceipt(tx, firstNo) : null;
         const payment = receipt ? { ...receipt, memberId: id, memberName: name,
           ...sale, mode, planId, planName: livePlan.name, date: joinDate,
-          expiryDate, note: 'Initial registration' } : null;
+          validFrom: joinDate, expiryDate, note: 'Initial registration' } : null;
         const rx = sale.dueAtSale > 0
           ? saleReceivable(rxId, member, livePlan, payment, sale.dueAtSale, joinDate) : null;
         member.membershipPaymentId = payment?.id || '';
@@ -2412,12 +2456,13 @@ function openProfile(memberId) {
     ${pays.length === 0
       ? `<div style="color:var(--text2);font-size:13px;padding:12px 0">No payment records found.</div>`
       : `<div class="table-wrapper"><table>
-          <thead><tr><th>Receipt No</th><th>Date</th><th>Plan</th><th>Amount</th><th>Mode</th><th>Note</th></tr></thead>
+          <thead><tr><th>Receipt No</th><th>Paid on</th><th>Plan</th><th>Valid till</th><th>Amount</th><th>Mode</th><th>Note</th></tr></thead>
           <tbody>${[...pays].reverse().map(p =>
             `<tr>
               <td><span style="font-family:monospace;font-size:12px;color:var(--text2)">${escapeHTML(p.receiptNo)}</span></td>
               <td class="td-muted">${fmtDate(p.date)}</td>
               <td class="td-muted">${escapeHTML(p.planName||'—')}</td>
+              <td class="td-muted">${fmtDate(p.expiryDate)}</td>
               <td style="color:var(--success);font-weight:700">${fmtMoney(p.amount)}</td>
               <td class="td-muted">${escapeHTML(p.mode)}</td>
               <td class="td-muted">${escapeHTML(p.note||'—')}</td>
@@ -2595,37 +2640,69 @@ function renderPayments() {
 }
 
 function openPaymentModal(prefillMemberId) {
+  // Keep the plan terms shown in this form stable across real-time updates.
+  renewalSelection = { plans: S.plans.map(plan => ({ ...plan })), member: null };
   document.getElementById('payMember').innerHTML = '<option value="">Select member</option>' +
     S.members.map(m=>`<option value="${escapeHTML(m.id)}">${escapeHTML(m.name)} (${escapeHTML(m.id)})</option>`).join('');
   document.getElementById('payPlan').innerHTML = '<option value="">Select plan</option>' +
-    S.plans.map(p=>`<option value="${escapeHTML(p.id)}">${escapeHTML(p.name)} — ${fmtMoney(p.price)}</option>`).join('');
+    renewalSelection.plans.map(p=>`<option value="${escapeHTML(p.id)}">${escapeHTML(p.name)} — ${fmtMoney(p.price)}</option>`).join('');
   document.getElementById('payAmt').value = '';
   document.getElementById('payMode').value = 'Cash';
   document.getElementById('payDate').value = todayStr();
   document.getElementById('payNote').value = '';
-  document.getElementById('payDue').value = '0';
-  if (prefillMemberId) {
-    document.getElementById('payMember').value = prefillMemberId;
-    onPayMemberChange();
-  }
+  document.getElementById('payMember').value = prefillMemberId || '';
+  onPayMemberChange();
   openModal('paymentModal');
 }
 
 function openRenewalModal(memberId) { openPaymentModal(memberId); }
 
+function selectedPaymentPlan() {
+  const id = document.getElementById('payPlan').value;
+  return renewalSelection?.plans.find(plan => plan.id === id);
+}
+
 function onPayMemberChange() {
+  if (!renewalSelection) return;
   const m = getMember(document.getElementById('payMember').value);
-  if (m && m.planId) { document.getElementById('payPlan').value = m.planId; onPayPlanChange(); }
+  renewalSelection.member = m ? {
+    id: m.id, expiryDate: m.expiryDate ?? '', membershipPaymentId: m.membershipPaymentId || ''
+  } : null;
+  document.getElementById('payPlan').value = m?.planId || '';
+  onPayPlanChange();
 }
 
 function onPayPlanChange() {
-  const plan = getPlan(document.getElementById('payPlan').value);
-  if (plan) document.getElementById('payAmt').value = plan.price;
+  const plan = selectedPaymentPlan();
+  document.getElementById('payAmt').value = plan ? plan.price : '';
   updatePayDue();
+  updateRenewalPreview();
+}
+
+function updateRenewalPreview() {
+  const preview = document.getElementById('renewalPreview');
+  const member = renewalSelection?.member;
+  const plan = selectedPaymentPlan();
+  const date = document.getElementById('payDate').value;
+  preview.hidden = !member || !plan || !date;
+  if (preview.hidden) return;
+  const current = document.getElementById('renewalCurrent');
+  const expiry = document.getElementById('renewalExpiry');
+  const period = document.getElementById('renewalStart');
+  try {
+    const dates = renewalPeriod(date, member.expiryDate, plan.days);
+    current.textContent = member.expiryDate ? 'Current expiry · ' + fmtDate(member.expiryDate) : 'No existing expiry';
+    expiry.textContent = 'New expiry · ' + fmtDate(dates.expiryDate);
+    period.textContent = 'New term starts ' + fmtDate(dates.validFrom) +
+      (dates.validFrom > date ? ' · All remaining days retained' : '');
+  } catch (err) {
+    current.textContent = err.message;
+    expiry.textContent = period.textContent = '';
+  }
 }
 
 function updatePayDue() {
-  const plan = getPlan(document.getElementById('payPlan').value);
+  const plan = selectedPaymentPlan();
   if (!plan) { document.getElementById('payDue').value = '0'; return; }
   const paid = parseFloat(document.getElementById('payAmt').value || 0) || 0;
   const due  = Math.max(0, plan.price - paid);
@@ -2637,10 +2714,11 @@ async function savePayment() {
   const generation = authGeneration;
   if (_financialWriteInProgress) return;
   const memberId = document.getElementById('payMember').value;
-  const planId = document.getElementById('payPlan').value;
-  const plan = getPlan(planId);
+  const selected = renewalSelection?.member;
+  const plan = selectedPaymentPlan();
+  const planId = plan?.id;
   const date = document.getElementById('payDate').value;
-  if (!memberId || !plan || !date) {
+  if (!memberId || memberId !== selected?.id || !plan || !date) {
     toast('Select a member, valid plan and payment date','error'); return;
   }
   _financialWriteInProgress = true;
@@ -2659,13 +2737,19 @@ async function savePayment() {
       const memberSnap = await tx.get(memberRef);
       if (!memberSnap.exists()) throw new Error('Member no longer exists');
       const member = { ...memberSnap.data(), id: memberId };
+      // Check again on every transaction retry. If another desk renewed this
+      // membership, require a fresh review before accepting a second payment.
+      if ((member.expiryDate ?? '') !== selected.expiryDate ||
+          (member.membershipPaymentId || '') !== selected.membershipPaymentId) {
+        throw new Error('Membership changed. Reopen the form and check the latest payment before renewing');
+      }
       const livePlan = await readSalePlan(tx, planId, plan);
       const sale = saleAmounts(livePlan, paid, dueInput);
-      const expiryDate = addDays(date, Number(livePlan.days));
+      const dates = renewalPeriod(date, member.expiryDate, livePlan.days);
       const receipt = await readAvailableReceipt(tx, firstNo);
       const payment = { ...receipt, memberId, memberName: member.name,
-        ...sale, mode, planId, planName: livePlan.name, date, expiryDate, note };
-      const updates = { planId, planName: livePlan.name, expiryDate,
+        ...sale, mode, planId, planName: livePlan.name, date, ...dates, note };
+      const updates = { planId, planName: livePlan.name, expiryDate: dates.expiryDate,
         membershipPaymentId: payment.id, membershipDueId: sale.dueAtSale > 0 ? rxId : '' };
       const rx = sale.dueAtSale > 0
         ? saleReceivable(rxId, member, livePlan, payment, sale.dueAtSale, date) : null;
@@ -2679,10 +2763,13 @@ async function savePayment() {
     upsertLocal(S.members, result.member);
     upsertLocal(S.payments, result.payment);
     if (result.rx) upsertLocal(S.receivables, result.rx);
+    renewalSelection = null;
     closeModal('paymentModal');
-    toast('Payment ' + result.payment.receiptNo + ' recorded!' +
-      (result.rx ? ' Due: ' + fmtMoney(result.rx.amount) : ''), 'success');
-    renderPage('payments');
+    toast('Renewed through ' + fmtDate(result.payment.expiryDate) + ' · ' + result.payment.receiptNo +
+      (result.rx ? ' · Due ' + fmtMoney(result.rx.amount) : ''), 'success');
+    const page = ['members', 'dashboard', 'payments'].find(key =>
+      document.getElementById(key + 'Page').classList.contains('active'));
+    if (page) renderPage(page);
   } catch(e) {
     toast('Error saving payment: ' + e.message, 'error');
   } finally {
@@ -3610,10 +3697,11 @@ function buildInvoiceHTML(p, m, gs, gymName, amtDue) {
   const mEmail    = (m&&m.email)? '<div style="font-size:11px;color:rgba(255,255,255,0.5);margin-bottom:5px">&#9993;&ensp;'      + escapeHTML(m.email)    + '</div>' : '';
   const mId       = m           ? '<div style="margin-top:12px;display:inline-block;background:rgba(255,255,255,0.06);border:1px solid rgba(255,255,255,0.1);padding:5px 12px;border-radius:4px;font-size:10px;color:rgba(255,255,255,0.4)">ID &nbsp;<strong style="color:#fff;font-family:monospace">' + escapeHTML(m.id) + '</strong></div>' : '';
   const planRow   = p.planName   ? '<div style="font-size:13px;font-weight:700;color:#fff;margin-bottom:10px">'                  + escapeHTML(p.planName) + '</div>' : '';
-  const fromRow   = p.date       ? '<div style="display:flex;justify-content:space-between;margin-bottom:6px"><span style="font-size:10px;color:rgba(255,255,255,0.35)">From</span><span style="font-size:10px;font-weight:600;color:rgba(255,255,255,0.75)">'    + fmtDate(p.date)       + '</span></div>' : '';
+  const validFrom = p.validFrom || p.date; // Older receipts have only a payment date.
+  const fromRow   = p.expiryDate && validFrom ? '<div style="display:flex;justify-content:space-between;margin-bottom:6px"><span style="font-size:10px;color:rgba(255,255,255,0.35)">From</span><span style="font-size:10px;font-weight:600;color:rgba(255,255,255,0.75)">'    + fmtDate(validFrom)    + '</span></div>' : '';
   const tillRow   = p.expiryDate ? '<div style="display:flex;justify-content:space-between;margin-bottom:6px"><span style="font-size:10px;color:rgba(255,255,255,0.35)">Valid Till</span><span style="font-size:10px;font-weight:700;color:#4ade80">'             + fmtDate(p.expiryDate) + '</span></div>' : '';
   const noteHtml  = p.note       ? '<div style="font-size:11px;color:#999;margin-top:4px">'                                      + escapeHTML(p.note)     + '</div>' : '';
-  const dateRange = p.expiryDate ? '<div style="font-size:10px;color:#ccc;margin-top:3px">' + fmtDate(p.date) + ' &mdash; ' + fmtDate(p.expiryDate) + '</div>' : '';
+  const dateRange = p.expiryDate ? '<div style="font-size:10px;color:#ccc;margin-top:3px">' + fmtDate(validFrom) + ' &mdash; ' + fmtDate(p.expiryDate) + '</div>' : '';
   const sigHtml   = gs.signature ? '<div style="font-size:13px;font-style:italic;color:#333;padding-top:10px">'                 + escapeHTML(gs.signature) + '</div>' : '';
   const dueBlock  = due > 0
     ? '<div style="display:flex;justify-content:space-between;align-items:center;padding:12px 18px;background:#fff8f0;border-radius:6px;margin-bottom:8px;border:1px solid rgba(234,88,12,0.2)"><div><div style="font-size:10px;font-weight:700;color:#ea580c;letter-spacing:1px">BALANCE DUE</div><div style="font-size:10px;color:#fed7aa;margin-top:2px">Pending collection</div></div><div style="font-size:22px;font-weight:900;color:#ea580c">' + INR(due) + '</div></div>'
@@ -3815,6 +3903,7 @@ async function shareInvoiceWA() {
     (phone ? `*Phone:* ${phone}\n` : '') +
     `━━━━━━━━━━━━━━━━━━━━\n` +
     (p.planName   ? `*Plan:* ${p.planName}\n`              : '') +
+    (p.validFrom  ? `*Valid From:* ${fmtDate(p.validFrom)}\n` : '') +
     (p.expiryDate ? `*Valid Till:* ${fmtDate(p.expiryDate)}\n` : '') +
     `*Mode:* ${p.mode}\n` +
     `━━━━━━━━━━━━━━━━━━━━\n` +
@@ -3883,8 +3972,10 @@ function sendWA_receipt(payId) {
   if (!p) return;
   const m = getMember(p.memberId);
   if (!m) return;
+  const validity = p.expiryDate
+    ? ` Valid${p.validFrom ? ' from ' + fmtDate(p.validFrom) : ''} till ${fmtDate(p.expiryDate)}.` : '';
   openWA(m.phone,
-    `Hi ${m.name}! Payment of ₹${p.amount} received for ${p.planName||'membership'}. Valid till ${fmtDate(p.expiryDate)}. Thank you! — ${getGymName()} (☎️ ${getGymPhone()})`
+    `Hi ${m.name}! Payment of ₹${p.amount} received for ${p.planName||'membership'} on ${fmtDate(p.date)}.${validity} Thank you! — ${getGymName()} (☎️ ${getGymPhone()})`
   );
 }
 
@@ -4413,7 +4504,7 @@ function exposeActions(scope, handlers) {
 exposeActions('signedIn', { doLogout, navigate, toggleSidebar, closeSidebar, closeModal });
 exposeActions('desk', {
   openMemberModal, saveMember, openProfile, onMemberPlanChange, updateMemberDue, updatePayDue, previewPhoto,
-  openPaymentModal, savePayment, openRenewalModal, onPayMemberChange, onPayPlanChange,
+  openPaymentModal, savePayment, openRenewalModal, onPayMemberChange, onPayPlanChange, updateRenewalPreview,
   renderReceivables, renderDuesPage, openCollectModal, saveCollect,
   openInvoiceModal, printInvoice, downloadInvoiceImage, downloadInvoicePDF, shareInvoiceWA,
   openEnquiryModal, saveEnquiry, updateEnqStatus,
