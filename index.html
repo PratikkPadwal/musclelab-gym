@@ -476,6 +476,22 @@
     .pending-due-amt { color:var(--warning);font-weight:700; }
 
     /* ── INVOICE PRINT ───────────────────────────────────── */
+    #invoiceModal .modal {max-height:92dvh;overflow-y:auto}
+    #invoiceContent {background:white;color:#18202c;font:14px/1.5 Arial,sans-serif;padding:5%;overflow-wrap:anywhere;text-align:left;font-variant-numeric:tabular-nums}
+    #invoiceContent table {width:100%;min-width:0;border-collapse:collapse;table-layout:auto}
+    #invoiceContent :is(td,th) {padding:10px 6px;color:#17202b;text-align:right;font:inherit;letter-spacing:normal;text-transform:none;border-block:1px solid #c5cbd3;white-space:nowrap;background:white;vertical-align:top}
+    #invoiceContent th {background:#edf0f4;font-weight:bold}
+    #invoiceContent :is(td,th):first-child {text-align:left;white-space:normal;width:100%}
+    #invoiceContent .billSplit {display:grid;grid-template-columns:1fr 1fr;gap:26px;margin-top:16px;break-inside:avoid}
+    #invoiceContent .billRow {break-inside:avoid}
+    @media screen and (max-width:600px) {
+      #invoiceModal .modal-body {padding:5px!important}
+      #invoiceModal .modal-footer {padding:10px}
+      #invoiceContent {font-size:13px;padding:4%}
+      #invoiceContent .billSplit {grid-template-columns:1fr;gap:12px}
+      #invoiceContent :is(td,th) {font-size:12px;padding:8px 3px;white-space:normal}
+      #invoiceContent :is(td,th):first-child {width:34%}
+    }
     #invoiceContent .billRow {display:flex;justify-content:space-between;gap:12px;padding:4px 0}
     #invoiceContent .billRow > b {white-space:nowrap}
     #invoiceContent .billLabel {font:bold 12px/1.7 Arial;letter-spacing:1.4px;color:#b21826;text-transform:uppercase}
@@ -906,7 +922,8 @@
               <input type="tel" id="settingsGymPhone" placeholder="e.g. 9876543210">
             </div>
             <div class="form-group col-span-2">
-              <label>Gym Address (shown on invoices)</label>
+              <label for="billGST">GSTIN (optional)</label><input id="billGST" maxlength="15">
+              </div><div class="form-group col-span-2"><label>Gym Address (shown on invoices)</label>
               <textarea id="settingsGymAddress" placeholder="Full address e.g. Shop 12, Main Market, City - 400001" rows="2"></textarea>
             </div>
             <div class="form-group">
@@ -3714,45 +3731,67 @@ function openInvoiceModal(payId) {
   openModal('invoiceModal');
 }
 
+function invoiceWords(amount) {
+  const small = 'Zero One Two Three Four Five Six Seven Eight Nine Ten Eleven Twelve Thirteen Fourteen Fifteen Sixteen Seventeen Eighteen Nineteen'.split(' ');
+  function spell(n) {
+    if (n < 20) return small[n];
+    for (const [unit,name] of [[10000000,'Crore'],[100000,'Lakh'],[1000,'Thousand'],[100,'Hundred']]) {
+      if (n >= unit) return spell(Math.floor(n/unit))+' '+name+(n%unit?' '+spell(n%unit):'');
+    }
+    return 'Zero Ten Twenty Thirty Forty Fifty Sixty Seventy Eighty Ninety'.split(' ')[Math.floor(n/10)]+(n%10?' '+small[n%10]:'');
+  }
+  const cents = Math.round(amount*100);
+  if (!Number.isSafeInteger(cents) || cents<0) return '';
+  return 'Rupees '+spell(Math.floor(cents/100))+(cents%100?' and '+spell(cents%100)+' Paise':'')+' Only';
+}
+
 function buildInvoiceHTML(p, m, gs, gymName, amtDue) {
   const esc = value => escapeHTML(String(value ?? ''));
   const paid = Number(p.amount || 0), due = Number(amtDue || 0);
   const discount = Number(p.discountAmount || 0);
   const gross = Number(p.balanceBefore ?? p.planPrice ?? (paid + due + discount));
-  const money = n => '₹' + n.toLocaleString('en-IN',{maximumFractionDigits:2});
+  const money = n => '₹' + n.toLocaleString('en-IN',{minimumFractionDigits:2,maximumFractionDigits:2});
   const status = due === 0 ? 'PAID' : paid > 0 ? 'PARTIALLY PAID' : 'UNPAID';
   const row = (label, amount) => '<div class="billRow"><span>'+label+'</span><b>'+money(amount)+'</b></div>';
   const logo = /^data:image\/(png|jpeg);base64,/.test(gs.logo) ? gs.logo : 'IMG_9931.PNG';
-  return `<article id="invoiceContent" style="background:white;color:#17191e;font:15px/1.5 Arial,sans-serif;max-width:780px;margin:auto;padding:5%;overflow-wrap:anywhere;text-align:left">
-    <header class="billRow">
-      <div><img src="${esc(logo)}" alt="" style="width:120px;max-width:100%;background:#16171b;padding:8px;border-radius:4px">
-      <div style="font-size:19px;font-weight:bold">${esc(gymName)}</div>
-      ${[gs.address,gs.phone].filter(Boolean).map(esc).join('<br>')}</div>
-      <div style="text-align:right"><strong style="font-size:21px">${p.relatedReceivableId?'RECEIPT':'INVOICE'}</strong>
-      <br>#${esc(p.receiptNo)}<br>${esc(fmtDate(p.date))}</div>
-    </header>
-    <section style="border-top:3px solid #d21b28;margin:18px 0;padding-top:15px">
-      <div class="billLabel">Member</div><strong style="font-size:20px">${esc(m?.name || p.memberName)}</strong>
-      <div>${[m?.id || p.memberId,m?.phone,m?.email].filter(Boolean).map(esc).join(' · ')}</div>
-    </section>
-    <section style="border-block:1px solid #ccd0d6;padding:14px 0">
-      <div class="billLabel">${p.relatedReceivableId?'Due collection':'Membership'}</div>
-      <b>${esc(p.planName || 'Gym membership')}</b>
-      ${p.expiryDate?'<div>Valid from '+esc(fmtDate(p.validFrom || p.date))+' to '+esc(fmtDate(p.expiryDate))+'</div>':''}
-      <div>${esc(p.note)}</div>
-    </section>
-    <section style="padding:14px 0;font-variant-numeric:tabular-nums">
-      ${row(p.relatedReceivableId?'Opening balance':'Plan price',gross)}
-      ${discount?row('Discount',-discount)+row('Net payable',(Math.round(gross*100)-Math.round(discount*100))/100):''}
-      ${row('Received'+(p.mode?' · '+esc(p.mode):''),paid)}
-      <div style="font-size:19px;border-top:1px solid #ccd0d6;margin-top:8px;padding-top:8px">${row('Balance due',due)}</div>
-      <div style="text-align:right;font-weight:bold;color:${due?'#953900':'#086344'}">${status}</div>
-    </section>
-    <footer style="border-top:1px solid #ccd0d6;padding-top:16px;font-size:13px;color:#424854">
-      <b>${esc(gs.tagline || 'Thank you for training with us.')}</b>
-      <div style="white-space:pre-line">${esc(gs.terms)}</div>
-      ${gs.signature?'<div style="text-align:right;margin-top:16px">'+esc(gs.signature)+'<br>Authorized signatory</div>':''}
-    </footer></article>`;
+  const receipt = !!p.relatedReceivableId;
+  const total = (Math.round(gross*100)-Math.round(discount*100))/100;
+  const ref = p.transactionRef || p.transactionId;
+  const date = d => esc(fmtDate(d));
+  return `<article id="invoiceContent">
+    <div class="billRow" style="border-bottom:2px solid #bb1828;padding-bottom:16px">
+      <div><img src="${esc(logo)}" alt="" style="background:#17181c;padding:7px;width:120px;max-width:100%;border-radius:3px">
+        <div style="font-size:1.22em"><b>${esc(gymName)}</b></div>
+        ${[gs.address,gs.phone,gs.gstin && 'GSTIN '+gs.gstin].filter(Boolean).map(esc).join('<br>')}
+      </div>
+      <div style="text-align:right;min-width:40%">
+        <strong style="font-size:1.6em;letter-spacing:1px">${receipt?'RECEIPT':'INVOICE'}</strong>
+        <div>No. <b>${esc(p.invoiceNo || p.receiptNo)}</b></div>
+        <div>Issued ${date(p.date)}</div>
+        <strong style="display:inline-block;margin-top:7px;border:1px solid;padding:2px 8px;color:${due?'#92400e':'#086344'}">${status}</strong>
+      </div>
+    </div>
+    <div class="billRow" style="margin:16px 0">
+      <div><div class="billLabel">Bill to</div><b style="font-size:1.15em">${esc(m?.name || p.memberName)}</b>
+        <div>Member ID &nbsp;${esc(m?.id || p.memberId)}</div>${[m?.phone,m?.email].filter(Boolean).map(esc).join('<br>')}</div>
+      <div style="text-align:right"><div class="billLabel">Payment</div>${esc(p.mode || '—')}${ref?'<br>Ref. '+esc(ref):''}</div>
+    </div>
+    <table><thead><tr><th>Service</th><th>Qty</th><th>Rate</th><th>Amount</th></tr></thead>
+      <tbody><tr><td><b>${receipt?'Previous balance':esc(p.planName || 'Gym membership')}</b>
+      ${p.note?'<br>'+esc(p.note):''}</td><td>1</td><td>${money(gross)}</td><td><b>${money(gross)}</b></td></tr></tbody>
+    </table>
+    ${p.expiryDate?'<div style="padding:9px 0">Membership period &nbsp; '+date(p.validFrom || p.date)+' – '+date(p.expiryDate)+'</div>':''}
+    <div class="billSplit">
+      <div><div class="billLabel">${receipt?'Received':'Total'} in words</div>${invoiceWords(receipt?paid:total)}</div>
+      <div>${row(receipt?'Opening balance':'Subtotal',gross)}${receipt&&!discount?'':row('Discount',-discount || 0)}
+      <div style="border-block:1px solid #aab2bf;font-size:1.12em;font-weight:bold">${row(receipt?'Amount payable':'Grand total',total)}</div>
+      ${row('Amount received',paid)}${row('Balance due',due)}</div>
+    </div>
+    <div class="billRow" style="border-top:1px solid #ccd0d6;margin-top:20px;padding-top:14px;font-size:.93em">
+      <div style="white-space:pre-line">${gs.terms?'<b>Terms &amp; conditions</b><br>'+esc(gs.terms)+'<br><br>':''}${esc(gs.tagline || 'Thank you for training with us.')}</div>
+      <div style="min-width:38%;text-align:right">For ${esc(gymName)}<div style="min-height:42px;border-bottom:1px solid #94a0af;padding-top:12px">${esc(gs.signature)}</div>Authorised signatory</div>
+    </div>
+  </article>`;
 }
 
 function printInvoice() {
@@ -3931,6 +3970,7 @@ function renderSettings() {
   document.getElementById('settingsLogo').value = '';
   document.getElementById('resetLogo').checked = false;
   document.getElementById('settingsGymName').value        = gs.name      || '';
+  document.getElementById('billGST').value = gs.gstin || '';
   document.getElementById('settingsGymPhone').value       = gs.phone     || '';
   document.getElementById('settingsGymAddress').value     = gs.address   || '';
   document.getElementById('settingsInvoiceTagline').value = gs.tagline   || '';
@@ -3947,6 +3987,7 @@ async function saveGymSettings() {
   const generation = authGeneration;
   const gs = {
     name:      document.getElementById('settingsGymName').value.trim(),
+    gstin: document.getElementById('billGST').value.trim().toUpperCase(),
     phone:     document.getElementById('settingsGymPhone').value.trim(),
     address:   document.getElementById('settingsGymAddress').value.trim(),
     tagline:   document.getElementById('settingsInvoiceTagline').value.trim(),
