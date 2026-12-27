@@ -487,7 +487,7 @@
     @media screen and (max-width:600px) {
       #invoiceModal .modal-body {padding:5px!important}
       #invoiceModal .modal-footer {padding:10px}
-      #invoiceContent {font-size:13px;padding:4%}
+      #invoiceContent {font-size:13px;padding:5%}
       #invoiceContent .billSplit {grid-template-columns:1fr;gap:12px}
       #invoiceContent :is(td,th) {font-size:12px;padding:8px 3px;white-space:normal}
       #invoiceContent :is(td,th):first-child {width:34%}
@@ -3759,8 +3759,8 @@ function buildInvoiceHTML(p, m, gs, gymName, amtDue) {
   const ref = p.transactionRef || p.transactionId;
   const date = d => esc(fmtDate(d));
   return `<article id="invoiceContent">
-    <div class="billRow" style="border-bottom:2px solid #bb1828;padding-bottom:16px">
-      <div><img src="${esc(logo)}" alt="" style="background:#17181c;padding:7px;width:120px;max-width:100%;border-radius:3px">
+    <div class="billRow" style="background:#11141a;color:#fff;border-bottom:3px solid #d51f30;margin:-5.55556% -5.55556% 0;padding:5.55556%;align-items:center;-webkit-print-color-adjust:exact;print-color-adjust:exact">
+      <div><img src="${esc(logo)}" alt="" style="display:block;background:transparent;width:174px;max-width:100%;margin-bottom:6px">
         <div style="font-size:1.22em"><b>${esc(gymName)}</b></div>
         ${[gs.address,gs.phone,gs.gstin && 'GSTIN '+gs.gstin].filter(Boolean).map(esc).join('<br>')}
       </div>
@@ -3768,12 +3768,12 @@ function buildInvoiceHTML(p, m, gs, gymName, amtDue) {
         <strong style="font-size:1.6em;letter-spacing:1px">${receipt?'RECEIPT':'INVOICE'}</strong>
         <div>No. <b>${esc(p.invoiceNo || p.receiptNo)}</b></div>
         <div>Issued ${date(p.date)}</div>
-        <strong style="display:inline-block;margin-top:7px;border:1px solid;padding:2px 8px;color:${due?'#92400e':'#086344'}">${status}</strong>
+        <strong style="display:inline-block;margin-top:7px;border:1px solid;padding:2px 8px;color:${due?'#ffda91':'#8cf1c5'}">${status}</strong>
       </div>
     </div>
     <div class="billRow" style="margin:16px 0">
       <div><div class="billLabel">Bill to</div><b style="font-size:1.15em">${esc(m?.name || p.memberName)}</b>
-        <div>Member ID &nbsp;${esc(m?.id || p.memberId)}</div>${[m?.phone,m?.email].filter(Boolean).map(esc).join('<br>')}</div>
+        <div>Member ID &nbsp;${esc(m?.id || p.memberId)}</div>${[m?.phone && 'Mobile No. '+m.phone,m?.email && 'Email '+m.email].filter(Boolean).map(esc).join('<br>')}</div>
       <div style="text-align:right"><div class="billLabel">Payment</div>${esc(p.mode || '—')}${ref?'<br>Ref. '+esc(ref):''}</div>
     </div>
     <table><thead><tr><th>Service</th><th>Qty</th><th>Rate</th><th>Amount</th></tr></thead>
