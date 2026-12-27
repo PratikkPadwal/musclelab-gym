@@ -922,8 +922,8 @@
               <input type="tel" id="settingsGymPhone" placeholder="e.g. 9876543210">
             </div>
             <div class="form-group col-span-2">
-              <label for="billGST">GSTIN (optional)</label><input id="billGST" maxlength="15">
-              </div><div class="form-group col-span-2"><label>Gym Address (shown on invoices)</label>
+              <label for="settingsGymEmail">Gym email (optional)</label><input type="email" id="settingsGymEmail">
+              </div><div class="form-group col-span-2"><label>Gym address including PIN code (shown on invoices)</label>
               <textarea id="settingsGymAddress" placeholder="Full address e.g. Shop 12, Main Market, City - 400001" rows="2"></textarea>
             </div>
             <div class="form-group">
@@ -3759,22 +3759,20 @@ function buildInvoiceHTML(p, m, gs, gymName, amtDue) {
   const ref = p.transactionRef || p.transactionId;
   const date = d => esc(fmtDate(d));
   return `<article id="invoiceContent">
-    <div class="billRow" style="background:#11141a;color:#fff;border-bottom:3px solid #d51f30;margin:-5.55556% -5.55556% 0;padding:5.55556%;align-items:center;-webkit-print-color-adjust:exact;print-color-adjust:exact">
-      <div><img src="${esc(logo)}" alt="" style="display:block;background:transparent;width:174px;max-width:100%;margin-bottom:6px">
-        <div style="font-size:1.22em"><b>${esc(gymName)}</b></div>
-        ${[gs.address,gs.phone,gs.gstin && 'GSTIN '+gs.gstin].filter(Boolean).map(esc).join('<br>')}
+    <div class="billRow" style="background:#11141a;color:#fff;border-bottom:3px solid #d51f30;margin:-5.55556% -5.55556% 0;padding:3.5% 5.55556%;align-items:center;-webkit-print-color-adjust:exact;print-color-adjust:exact">
+      <div><img src="${esc(logo)}" alt="${esc(gymName)}" style="display:block;background:transparent;width:174px;max-width:100%">
+        <div style="font-size:12px;line-height:1.4;color:#e2e6ed;white-space:pre-line">${[gs.address,[gs.phone,gs.email].filter(Boolean).join(' · ')].filter(Boolean).map(esc).join('<br>')}</div>
       </div>
       <div style="text-align:right;min-width:40%">
         <strong style="font-size:1.6em;letter-spacing:1px">${receipt?'RECEIPT':'INVOICE'}</strong>
         <div>No. <b>${esc(p.invoiceNo || p.receiptNo)}</b></div>
         <div>Issued ${date(p.date)}</div>
-        <strong style="display:inline-block;margin-top:7px;border:1px solid;padding:2px 8px;color:${due?'#ffda91':'#8cf1c5'}">${status}</strong>
       </div>
     </div>
     <div class="billRow" style="margin:16px 0">
       <div><div class="billLabel">Bill to</div><b style="font-size:1.15em">${esc(m?.name || p.memberName)}</b>
         <div>Member ID &nbsp;${esc(m?.id || p.memberId)}</div>${[m?.phone && 'Mobile No. '+m.phone,m?.email && 'Email '+m.email].filter(Boolean).map(esc).join('<br>')}</div>
-      <div style="text-align:right"><div class="billLabel">Payment</div>${esc(p.mode || '—')}${ref?'<br>Ref. '+esc(ref):''}</div>
+      <div style="text-align:right"><div class="billLabel">Payment</div>${esc(p.mode || '—')}${ref?'<br>Ref. '+esc(ref):''}<div style="font-size:12px;letter-spacing:.6px;font-weight:bold;color:${due?'#92400e':'#086344'}">${status}</div></div>
     </div>
     <table><thead><tr><th>Service</th><th>Qty</th><th>Rate</th><th>Amount</th></tr></thead>
       <tbody><tr><td><b>${receipt?'Previous balance':esc(p.planName || 'Gym membership')}</b>
@@ -3970,7 +3968,7 @@ function renderSettings() {
   document.getElementById('settingsLogo').value = '';
   document.getElementById('resetLogo').checked = false;
   document.getElementById('settingsGymName').value        = gs.name      || '';
-  document.getElementById('billGST').value = gs.gstin || '';
+  document.getElementById('settingsGymEmail').value = gs.email || '';
   document.getElementById('settingsGymPhone').value       = gs.phone     || '';
   document.getElementById('settingsGymAddress').value     = gs.address   || '';
   document.getElementById('settingsInvoiceTagline').value = gs.tagline   || '';
@@ -3987,7 +3985,7 @@ async function saveGymSettings() {
   const generation = authGeneration;
   const gs = {
     name:      document.getElementById('settingsGymName').value.trim(),
-    gstin: document.getElementById('billGST').value.trim().toUpperCase(),
+    email: document.getElementById('settingsGymEmail').value.trim(),
     phone:     document.getElementById('settingsGymPhone').value.trim(),
     address:   document.getElementById('settingsGymAddress').value.trim(),
     tagline:   document.getElementById('settingsInvoiceTagline').value.trim(),
