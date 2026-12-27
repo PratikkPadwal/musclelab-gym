@@ -476,10 +476,30 @@
     .pending-due-amt { color:var(--warning);font-weight:700; }
 
     /* ── INVOICE PRINT ───────────────────────────────────── */
+    #invoiceModal .modal {max-height:92dvh;overflow-y:auto}
+    #invoiceContent {background:white;color:#18202c;font:14px/1.5 Arial,sans-serif;padding:5%;overflow-wrap:anywhere;text-align:left;font-variant-numeric:tabular-nums}
+    #invoiceContent table {width:100%;min-width:0;border-collapse:collapse;table-layout:auto}
+    #invoiceContent :is(td,th) {padding:10px 6px;color:#17202b;text-align:right;font:inherit;letter-spacing:normal;text-transform:none;border-block:1px solid #c5cbd3;white-space:nowrap;background:white;vertical-align:top}
+    #invoiceContent th {background:#edf0f4;font-weight:bold}
+    #invoiceContent :is(td,th):first-child {text-align:left;white-space:normal;width:100%}
+    #invoiceContent .billSplit {display:grid;grid-template-columns:1fr 1fr;gap:26px;margin-top:16px;break-inside:avoid}
+    #invoiceContent .billRow {break-inside:avoid}
+    @media screen and (max-width:600px) {
+      #invoiceModal .modal-body {padding:5px!important}
+      #invoiceModal .modal-footer {padding:10px}
+      #invoiceContent {font-size:13px;padding:5%}
+      #invoiceContent .billSplit {grid-template-columns:1fr;gap:12px}
+      #invoiceContent :is(td,th) {font-size:12px;padding:8px 3px;white-space:normal}
+      #invoiceContent :is(td,th):first-child {width:34%}
+    }
+    #invoiceContent .billRow {display:flex;justify-content:space-between;gap:12px;padding:4px 0}
+    #invoiceContent .billRow > b {white-space:nowrap}
+    #invoiceContent .billLabel {font:bold 12px/1.7 Arial;letter-spacing:1.4px;color:#b21826;text-transform:uppercase}
     #invoicePrintArea { display:none; }
+    @page {size:A4 portrait;margin:14mm}
     @media print {
       body > *:not(#invoicePrintArea) { display:none !important; }
-      #invoicePrintArea { display:block !important;position:fixed;inset:0;background:#fff;z-index:99999;padding:0;color:#000; }
+      #invoicePrintArea { display:block !important;position:static;background:#fff;z-index:99999;padding:0;color:#000; }
       #invoiceContent { box-shadow:none !important;border:none !important;border-radius:0 !important;max-width:100% !important;width:100% !important; }
       * { -webkit-print-color-adjust:exact !important; print-color-adjust:exact !important; }
     }
@@ -902,7 +922,8 @@
               <input type="tel" id="settingsGymPhone" placeholder="e.g. 9876543210">
             </div>
             <div class="form-group col-span-2">
-              <label>Gym Address (shown on invoices)</label>
+              <label for="settingsGymEmail">Gym email (optional)</label><input type="email" id="settingsGymEmail">
+              </div><div class="form-group col-span-2"><label>Gym address including PIN code (shown on invoices)</label>
               <textarea id="settingsGymAddress" placeholder="Full address e.g. Shop 12, Main Market, City - 400001" rows="2"></textarea>
             </div>
             <div class="form-group">
@@ -1228,7 +1249,7 @@
       <button class="btn btn-secondary" onclick="closeModal('invoiceModal')">Close</button>
       <button class="btn btn-secondary" onclick="printInvoice()">🖨️ Print</button>
       <button class="btn btn-primary" onclick="downloadInvoiceImage()">⬇️ Image</button>
-      <button class="btn btn-primary" onclick="downloadInvoicePDF()">📄 PDF</button>
+      <button class="btn btn-primary" onclick="downloadInvoicePDF()">📄 Save as PDF…</button>
       <button class="btn btn-whatsapp" onclick="shareInvoiceWA()">💬 Share via WhatsApp</button>
     </div>
   </div>
@@ -3710,160 +3731,74 @@ function openInvoiceModal(payId) {
   openModal('invoiceModal');
 }
 
+function invoiceWords(amount) {
+  const small = 'Zero One Two Three Four Five Six Seven Eight Nine Ten Eleven Twelve Thirteen Fourteen Fifteen Sixteen Seventeen Eighteen Nineteen'.split(' ');
+  function spell(n) {
+    if (n < 20) return small[n];
+    for (const [unit,name] of [[10000000,'Crore'],[100000,'Lakh'],[1000,'Thousand'],[100,'Hundred']]) {
+      if (n >= unit) return spell(Math.floor(n/unit))+' '+name+(n%unit?' '+spell(n%unit):'');
+    }
+    return 'Zero Ten Twenty Thirty Forty Fifty Sixty Seventy Eighty Ninety'.split(' ')[Math.floor(n/10)]+(n%10?' '+small[n%10]:'');
+  }
+  const cents = Math.round(amount*100);
+  if (!Number.isSafeInteger(cents) || cents<0) return '';
+  return 'Rupees '+spell(Math.floor(cents/100))+(cents%100?' and '+spell(cents%100)+' Paise':'')+' Only';
+}
+
 function buildInvoiceHTML(p, m, gs, gymName, amtDue) {
-  const planAmt = p.balanceBefore ?? p.planPrice ?? (Number(p.amount||0) + Number(amtDue||0));
-  const paid    = p.amount || 0;
-  const due     = amtDue || 0;
-  const INR     = n => '&#8377;' + Number(n).toLocaleString('en-IN');
-
-  // ── Stamp ────────────────────────────────────────────────────
-  const isPaid     = due === 0;
-  const stampColor = isPaid ? '#16a34a' : '#ea580c';
-  const stampBg    = isPaid ? 'rgba(22,163,74,0.07)' : 'rgba(234,88,12,0.07)';
-  const stampText  = isPaid ? 'PAID &#10003;' : 'PARTIAL';
-
-  // ── Pre-built string fragments (no nested template literals) ─
-  const addrHtml  = gs.address  ? '<div style="font-size:10px;color:rgba(255,255,255,0.38);line-height:1.7;margin-bottom:3px">'  + escapeHTML(gs.address) + '</div>' : '';
-  const phoneLeft = gs.phone    ? '<div style="font-size:10px;color:rgba(255,255,255,0.38);margin-bottom:20px">&#9990; '         + escapeHTML(gs.phone)   + '</div>' : '<div style="margin-bottom:20px"></div>';
-  const mPhone    = m           ? '<div style="font-size:11px;color:rgba(255,255,255,0.5);margin-bottom:5px">&#9742;&ensp;'      + escapeHTML(m.phone)    + '</div>' : '';
-  const mEmail    = (m&&m.email)? '<div style="font-size:11px;color:rgba(255,255,255,0.5);margin-bottom:5px">&#9993;&ensp;'      + escapeHTML(m.email)    + '</div>' : '';
-  const mId       = m           ? '<div style="margin-top:12px;display:inline-block;background:rgba(255,255,255,0.06);border:1px solid rgba(255,255,255,0.1);padding:5px 12px;border-radius:4px;font-size:10px;color:rgba(255,255,255,0.4)">ID &nbsp;<strong style="color:#fff;font-family:monospace">' + escapeHTML(m.id) + '</strong></div>' : '';
-  const planRow   = p.planName   ? '<div style="font-size:13px;font-weight:700;color:#fff;margin-bottom:10px">'                  + escapeHTML(p.planName) + '</div>' : '';
-  const validFrom = p.validFrom || p.date; // Older receipts have only a payment date.
-  const fromRow   = p.expiryDate && validFrom ? '<div style="display:flex;justify-content:space-between;margin-bottom:6px"><span style="font-size:10px;color:rgba(255,255,255,0.35)">From</span><span style="font-size:10px;font-weight:600;color:rgba(255,255,255,0.75)">'    + fmtDate(validFrom)    + '</span></div>' : '';
-  const tillRow   = p.expiryDate ? '<div style="display:flex;justify-content:space-between;margin-bottom:6px"><span style="font-size:10px;color:rgba(255,255,255,0.35)">Valid Till</span><span style="font-size:10px;font-weight:700;color:#4ade80">'             + fmtDate(p.expiryDate) + '</span></div>' : '';
-  const noteHtml  = p.note       ? '<div style="font-size:11px;color:#999;margin-top:4px">'                                      + escapeHTML(p.note)     + '</div>' : '';
-  const dateRange = p.expiryDate ? '<div style="font-size:10px;color:#ccc;margin-top:3px">' + fmtDate(validFrom) + ' &mdash; ' + fmtDate(p.expiryDate) + '</div>' : '';
-  const sigHtml   = gs.signature ? '<div style="font-size:13px;font-style:italic;color:#333;padding-top:10px">'                 + escapeHTML(gs.signature) + '</div>' : '';
-  const dueBlock  = due > 0
-    ? '<div style="display:flex;justify-content:space-between;align-items:center;padding:12px 18px;background:#fff8f0;border-radius:6px;margin-bottom:8px;border:1px solid rgba(234,88,12,0.2)"><div><div style="font-size:10px;font-weight:700;color:#ea580c;letter-spacing:1px">BALANCE DUE</div><div style="font-size:10px;color:#fed7aa;margin-top:2px">At time of payment</div></div><div style="font-size:22px;font-weight:900;color:#ea580c">' + INR(due) + '</div></div>'
-    : '';
-
-  return `
-<div id="invoiceContent" style="background:#ffffff;font-family:'Inter','Helvetica Neue',Arial,sans-serif;width:100%;max-width:780px;margin:0 auto;border-radius:4px;overflow:hidden;box-shadow:0 8px 40px rgba(0,0,0,0.14)">
-  <div style="display:table;width:100%;table-layout:fixed">
-
-    <!-- ═══ LEFT SIDEBAR ══════════════════════════════════════ -->
-    <div style="display:table-cell;width:38%;background:#0a0a0a;vertical-align:top;border-right:3px solid #E31E24">
-      <div style="padding:40px 28px">
-
-        <!-- Logo -->
-        <div style="margin-bottom:22px;overflow:hidden">
-          <img src="${/^data:image\/(png|jpeg);base64,/.test(gs.logo) ? escapeHTML(gs.logo) : 'IMG_9931.PNG'}" alt="Gym logo" style="max-width:100%;width:180px;height:auto;display:block">
-        </div>
-
-        <div style="font-size:20px;font-weight:900;color:#ffffff;letter-spacing:-0.5px;line-height:1.15;margin-bottom:6px">${escapeHTML(gymName)}</div>
-        ${addrHtml}${phoneLeft}
-
-        <div style="height:1px;background:rgba(255,255,255,0.08);margin-bottom:24px"></div>
-
-        <!-- Bill To -->
-        <div style="font-size:8px;font-weight:800;letter-spacing:2.5px;text-transform:uppercase;color:#E31E24;margin-bottom:14px">Bill To</div>
-        <div style="font-size:17px;font-weight:800;color:#ffffff;line-height:1.25;margin-bottom:12px">${escapeHTML(m ? m.name : p.memberName)}</div>
-        ${mPhone}${mEmail}${mId}
-
-        <!-- Membership validity -->
-        <div style="margin-top:36px">
-          <div style="height:1px;background:rgba(255,255,255,0.08);margin-bottom:18px"></div>
-          <div style="font-size:8px;font-weight:800;letter-spacing:2.5px;text-transform:uppercase;color:#E31E24;margin-bottom:14px">Membership</div>
-          ${planRow}${fromRow}${tillRow}
-          <div style="display:flex;justify-content:space-between">
-            <span style="font-size:10px;color:rgba(255,255,255,0.35)">Mode</span>
-            <span style="font-size:10px;font-weight:600;color:rgba(255,255,255,0.75)">${escapeHTML(p.mode)}</span>
-          </div>
-        </div>
-
+  const esc = value => escapeHTML(String(value ?? ''));
+  const paid = Number(p.amount || 0), due = Number(amtDue || 0);
+  const discount = Number(p.discountAmount || 0);
+  const gross = Number(p.balanceBefore ?? p.planPrice ?? (paid + due + discount));
+  const money = n => '₹' + n.toLocaleString('en-IN',{minimumFractionDigits:2,maximumFractionDigits:2});
+  const status = due === 0 ? 'PAID' : paid > 0 ? 'PARTIALLY PAID' : 'UNPAID';
+  const row = (label, amount) => '<div class="billRow"><span>'+label+'</span><b>'+money(amount)+'</b></div>';
+  const logo = /^data:image\/(png|jpeg);base64,/.test(gs.logo) ? gs.logo : 'IMG_9931.PNG';
+  const receipt = !!p.relatedReceivableId;
+  const total = (Math.round(gross*100)-Math.round(discount*100))/100;
+  const ref = p.transactionRef || p.transactionId;
+  const date = d => esc(fmtDate(d));
+  return `<article id="invoiceContent">
+    <div class="billRow" style="background:#11141a;color:#fff;border-bottom:3px solid #d51f30;margin:-5.55556% -5.55556% 0;padding:3.5% 5.55556%;align-items:center;-webkit-print-color-adjust:exact;print-color-adjust:exact">
+      <div><img src="${esc(logo)}" alt="${esc(gymName)}" style="display:block;background:transparent;width:174px;max-width:100%">
+        <div style="font-size:12px;line-height:1.4;color:#e2e6ed;white-space:pre-line">${[gs.address,[gs.phone,gs.email].filter(Boolean).join(' · ')].filter(Boolean).map(esc).join('<br>')}</div>
+      </div>
+      <div style="text-align:right;min-width:40%">
+        <strong style="font-size:1.6em;letter-spacing:1px">${receipt?'RECEIPT':'INVOICE'}</strong>
+        <div>No. <b>${esc(p.invoiceNo || p.receiptNo)}</b></div>
+        <div>Issued ${date(p.date)}</div>
       </div>
     </div>
-
-    <!-- ═══ RIGHT MAIN AREA ════════════════════════════════════ -->
-    <div style="display:table-cell;width:62%;background:#ffffff;vertical-align:top">
-      <div style="padding:40px 36px;position:relative">
-
-        <!-- PAID / PARTIAL stamp -->
-        <div style="position:absolute;top:50px;right:18px;border:2.5px solid ${stampColor};color:${stampColor};background:${stampBg};font-size:11px;font-weight:900;letter-spacing:3px;text-transform:uppercase;padding:5px 18px;border-radius:3px;transform:rotate(12deg);transform-origin:center;opacity:0.85;z-index:1">${stampText}</div>
-
-        <!-- Invoice heading -->
-        <div style="margin-bottom:36px">
-          <div style="font-size:34px;font-weight:900;color:#0a0a0a;letter-spacing:-2px;line-height:1">INVOICE</div>
-          <div style="width:36px;height:3px;background:#E31E24;border-radius:2px;margin-top:8px"></div>
-          <div style="margin-top:18px;display:flex;gap:32px">
-            <div>
-              <div style="font-size:9px;font-weight:700;letter-spacing:1.5px;color:#bbb;text-transform:uppercase;margin-bottom:4px">Receipt No.</div>
-              <div style="font-size:14px;font-weight:800;color:#0a0a0a;font-family:monospace">${escapeHTML(p.receiptNo)}</div>
-            </div>
-            <div>
-              <div style="font-size:9px;font-weight:700;letter-spacing:1.5px;color:#bbb;text-transform:uppercase;margin-bottom:4px">Date</div>
-              <div style="font-size:13px;font-weight:600;color:#333">${fmtDate(p.date)}</div>
-            </div>
-          </div>
-        </div>
-
-        <!-- Line items -->
-        <table style="width:100%;border-collapse:collapse;margin-bottom:8px">
-          <thead>
-            <tr style="border-bottom:2px solid #111">
-              <th style="padding:8px 0;text-align:left;font-size:9px;font-weight:700;letter-spacing:1.5px;text-transform:uppercase;color:#aaa">Description</th>
-              <th style="padding:8px 0;text-align:right;font-size:9px;font-weight:700;letter-spacing:1.5px;text-transform:uppercase;color:#aaa;width:110px">Amount</th>
-            </tr>
-          </thead>
-          <tbody>
-            <tr style="border-bottom:1px solid #f2f2f2">
-              <td style="padding:18px 0">
-                <div style="font-size:14px;font-weight:700;color:#0a0a0a">${escapeHTML(p.planName || (p.relatedReceivableId ? 'Due collection' : 'Gym Membership'))}</div>
-                ${noteHtml}${dateRange}
-              </td>
-              <td style="padding:18px 0;text-align:right;font-size:15px;font-weight:700;color:#0a0a0a;vertical-align:top">${INR(planAmt)}</td>
-            </tr>
-          </tbody>
-        </table>
-
-        <!-- Summary cards -->
-        <div style="margin-top:24px">
-          <div style="display:flex;justify-content:space-between;align-items:center;padding:12px 18px;background:#f0fdf4;border-radius:6px;margin-bottom:8px;border:1px solid #bbf7d0">
-            <div>
-              <div style="font-size:10px;font-weight:700;color:#16a34a;letter-spacing:1px">AMOUNT PAID</div>
-              <div style="font-size:10px;color:#86efac;margin-top:2px">${escapeHTML(p.mode)}</div>
-            </div>
-            <div style="font-size:22px;font-weight:900;color:#16a34a">${INR(paid)}</div>
-          </div>
-          ${p.discountAmount ? '<div style="color:#333">Discount ' + INR(p.discountAmount) + '</div>' : ''}
-          ${dueBlock}
-          <div style="display:flex;justify-content:space-between;align-items:center;padding:14px 18px;background:#0a0a0a;border-radius:6px;margin-top:4px">
-            <div style="font-size:10px;font-weight:700;color:rgba(255,255,255,0.5);letter-spacing:1px;text-transform:uppercase">${p.relatedReceivableId ? (p.balanceBefore == null ? 'Collection' : 'Previous balance') : 'Net plan value'}</div>
-            <div style="font-size:24px;font-weight:900;color:#ffffff">${INR((Math.round(planAmt*100)-Math.round((p.discountAmount||0)*100))/100)}</div>
-          </div>
-        </div>
-
-        <div style="white-space:pre-wrap;overflow-wrap:anywhere;color:#444;font-size:11px;margin-top:18px">${escapeHTML(gs.terms || '')}</div>
-        <!-- Footer -->
-        <div style="display:flex;justify-content:space-between;align-items:flex-end;margin-top:32px;padding-top:20px;border-top:1px solid #f0f0f0">
-          <div>
-            <div style="font-size:12px;font-weight:700;color:#0a0a0a">Thank you for your membership!</div>
-            <div style="font-size:10px;color:#bbb;margin-top:3px;font-style:italic">${escapeHTML(gs.tagline || 'Stay strong. Stay consistent.')}</div>
-            <div style="font-size:9px;color:#ddd;margin-top:8px">Generated by ${escapeHTML(gymName)} &middot; ${new Date().toLocaleDateString('en-IN')}</div>
-          </div>
-          <div style="text-align:center;min-width:130px">
-            <div style="height:38px;border-bottom:1px solid #e0e0e0;margin-bottom:5px">${sigHtml}</div>
-            <div style="font-size:8.5px;font-weight:700;letter-spacing:1px;color:#bbb;text-transform:uppercase">Authorized Signatory</div>
-          </div>
-        </div>
-
-      </div>
+    <div class="billRow" style="margin:16px 0">
+      <div><div class="billLabel">Bill to</div><b style="font-size:1.15em">${esc(m?.name || p.memberName)}</b>
+        <div>Member ID &nbsp;${esc(m?.id || p.memberId)}</div>${[m?.phone && 'Mobile No. '+m.phone,m?.email && 'Email '+m.email].filter(Boolean).map(esc).join('<br>')}</div>
+      <div style="text-align:right"><div class="billLabel">Payment</div>${esc(p.mode || '—')}${ref?'<br>Ref. '+esc(ref):''}<div style="font-size:12px;letter-spacing:.6px;font-weight:bold;color:${due?'#92400e':'#086344'}">${status}</div></div>
     </div>
-
-  </div>
-</div>`;
+    <table><thead><tr><th>Service</th><th>Qty</th><th>Rate</th><th>Amount</th></tr></thead>
+      <tbody><tr><td><b>${receipt?'Previous balance':esc(p.planName || 'Gym membership')}</b>
+      ${p.note?'<br>'+esc(p.note):''}</td><td>1</td><td>${money(gross)}</td><td><b>${money(gross)}</b></td></tr></tbody>
+    </table>
+    ${p.expiryDate?'<div style="padding:9px 0">Membership period &nbsp; '+date(p.validFrom || p.date)+' – '+date(p.expiryDate)+'</div>':''}
+    <div class="billSplit">
+      <div><div class="billLabel">${receipt?'Received':'Total'} in words</div>${invoiceWords(receipt?paid:total)}</div>
+      <div>${row(receipt?'Opening balance':'Subtotal',gross)}${receipt&&!discount?'':row('Discount',-discount || 0)}
+      <div style="border-block:1px solid #aab2bf;font-size:1.12em;font-weight:bold">${row(receipt?'Amount payable':'Grand total',total)}</div>
+      ${row('Amount received',paid)}${row('Balance due',due)}</div>
+    </div>
+    <div class="billRow" style="border-top:1px solid #ccd0d6;margin-top:20px;padding-top:14px;font-size:.93em">
+      <div style="white-space:pre-line">${gs.terms?'<b>Terms &amp; conditions</b><br>'+esc(gs.terms)+'<br><br>':''}${esc(gs.tagline || 'Thank you for training with us.')}</div>
+      <div style="min-width:38%;text-align:right">For ${esc(gymName)}<div style="min-height:42px;border-bottom:1px solid #94a0af;padding-top:12px">${esc(gs.signature)}</div>Authorised signatory</div>
+    </div>
+  </article>`;
 }
 
 function printInvoice() {
-  const content = document.getElementById('invoiceContent');
+  const content = document.querySelector('#invoiceBody #invoiceContent');
   if (!content) return;
-  const pa = document.getElementById('invoicePrintArea');
-  pa.innerHTML = content.outerHTML;
-  pa.style.display = 'block';
+  const area = document.getElementById('invoicePrintArea');
+  area.replaceChildren(content.cloneNode(true));
+  window.addEventListener('afterprint', () => area.replaceChildren(), {once:true});
   window.print();
-  pa.style.display = 'none';
 }
 
 async function downloadInvoiceImage() {
@@ -3873,7 +3808,7 @@ async function downloadInvoiceImage() {
   if (typeof html2canvas === 'undefined') { toast('Image library not loaded yet, try again','warning'); return; }
   showLoader(true);
   try {
-    const canvas = await html2canvas(el, { scale: 2, backgroundColor: '#ffffff', useCORS: true });
+    const canvas = await html2canvas(el, { scale: 3, backgroundColor: '#ffffff', useCORS: true });
     if (!sessionIsCurrent(generation)) return;
     const link = document.createElement('a');
     const p = S.payments.find(x => x.id === _invoicePayId);
@@ -3888,32 +3823,9 @@ async function downloadInvoiceImage() {
   }
 }
 
-async function downloadInvoicePDF() {
-  const generation = authGeneration;
-  const el = document.getElementById('invoiceContent');
-  if (!el) return;
-  if (typeof html2canvas === 'undefined' || typeof window.jspdf === 'undefined') {
-    toast('PDF library not loaded yet, try again', 'warning'); return;
-  }
-  showLoader(true);
-  try {
-    const canvas = await html2canvas(el, { scale: 2, backgroundColor: '#ffffff', useCORS: true });
-    if (!sessionIsCurrent(generation)) return;
-    const imgData = canvas.toDataURL('image/png');
-    const { jsPDF } = window.jspdf;
-    // A4 width 210mm; calculate height proportionally
-    const pdfW = 210;
-    const pdfH = Math.round((canvas.height / canvas.width) * pdfW);
-    const pdf = new jsPDF({ orientation: pdfH > pdfW ? 'p' : 'l', unit: 'mm', format: [pdfW, pdfH] });
-    pdf.addImage(imgData, 'PNG', 0, 0, pdfW, pdfH);
-    const p = S.payments.find(x => x.id === _invoicePayId);
-    pdf.save(`receipt_${p ? p.receiptNo : 'invoice'}.pdf`);
-    toast('PDF downloaded!', 'success');
-  } catch(e) {
-    toast('PDF export failed: ' + e.message, 'error');
-  } finally {
-    showLoader(false);
-  }
+function downloadInvoicePDF() {
+  toast('Choose Save as PDF in the print dialog', 'info');
+  printInvoice();
 }
 
 async function shareInvoiceWA() {
@@ -3955,7 +3867,7 @@ async function shareInvoiceWA() {
   if (el && typeof html2canvas !== 'undefined') {
     showLoader(true);
     try {
-      const canvas = await html2canvas(el, { scale: 2, backgroundColor: '#ffffff', useCORS: true });
+      const canvas = await html2canvas(el, { scale: 3, backgroundColor: '#ffffff', useCORS: true });
       if (!sessionIsCurrent(generation)) return;
       const link   = document.createElement('a');
       link.href     = canvas.toDataURL('image/png');
@@ -4056,6 +3968,7 @@ function renderSettings() {
   document.getElementById('settingsLogo').value = '';
   document.getElementById('resetLogo').checked = false;
   document.getElementById('settingsGymName').value        = gs.name      || '';
+  document.getElementById('settingsGymEmail').value = gs.email || '';
   document.getElementById('settingsGymPhone').value       = gs.phone     || '';
   document.getElementById('settingsGymAddress').value     = gs.address   || '';
   document.getElementById('settingsInvoiceTagline').value = gs.tagline   || '';
@@ -4072,6 +3985,7 @@ async function saveGymSettings() {
   const generation = authGeneration;
   const gs = {
     name:      document.getElementById('settingsGymName').value.trim(),
+    email: document.getElementById('settingsGymEmail').value.trim(),
     phone:     document.getElementById('settingsGymPhone').value.trim(),
     address:   document.getElementById('settingsGymAddress').value.trim(),
     tagline:   document.getElementById('settingsInvoiceTagline').value.trim(),
